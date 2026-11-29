@@ -127,6 +127,7 @@ main_fbp_cone = click_tools.command_with_option_substitutions(
     help="Filtered backprojection for a cone-beam geometry with a cylindrical source locus.",
     fixed_option_values={
         "fan_beam": False,
+        "fdk_geom": False,
     },
 )
 recon.add_command(cmd=main_fbp_cone)
