@@ -58,6 +58,13 @@ class GeomType(enum.Enum):  # ruff: ignore[undocumented-public-class]
     "--num", required=True, type=click.INT, help="Number of projections."
 )
 @ce.option(
+    "--partition-size",
+    required=False,
+    type=click_tools.MaybeType(click.INT),
+    default=None,
+    help="Supply a number of projections per series to split the resulting geometry into a number of files, inside the --output directory.",
+)
+@ce.option(
     "--output",
     "-o",
     required=True,
@@ -69,7 +76,7 @@ class GeomType(enum.Enum):  # ruff: ignore[undocumented-public-class]
         dir_okay=False,
         allow_dash=True,
     ),
-    help="Path at which to save the .json. (Use a dash to print to stdout)",
+    help="Path at which to save the .json. If using --partition-size, then this is the name of the directory to be created, and in which the .json files will be saved. If NOT using --partition-size, then you can supply '-' to write to stdout.",
 )
 @ce.option_group(
     "detector pixel width",
@@ -185,26 +192,37 @@ def main(**kwargs) -> None:  # ruff: ignore[missing-type-kwargs]
     main_from_args(args)
 
 
-def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[undocumented-public-function]
-
+def validate_args(args: types.SimpleNamespace) -> None:
+    """Validate input arguments."""
     if args.nu is not None and args.nu < 1:
         msg = "--nu must be a positive integer."
-        raise ValueError(msg)
+        raise ce.UsageError(msg)
     if args.nv is not None and args.nv < 1:
         msg = "--nv must be a positive integer."
-        raise ValueError(msg)
+        raise ce.UsageError(msg)
     if args.pixwid_isoc is not None and args.pixwid_isoc <= 0:
         msg = "--pixwid must be a positive number."
-        raise ValueError(msg)
+        raise ce.UsageError(msg)
     if args.pixhei_isoc is not None and args.pixhei_isoc <= 0:
         msg = "--pixhei must be a positive number."
-        raise ValueError(msg)
+        raise ce.UsageError(msg)
     if args.pixwid is not None and args.pixwid <= 0:
         msg = "--pixwid must be a positive number."
-        raise ValueError(msg)
+        raise ce.UsageError(msg)
     if args.pixhei is not None and args.pixhei <= 0:
         msg = "--pixhei must be a positive number."
-        raise ValueError(msg)
+        raise ce.UsageError(msg)
+    if args.partition_size is not None and args.partition_size <= 0:
+        msg = "--partition-size must be a positive integer."
+        raise ce.UsageError(msg)
+    if str(args.output) == "-":
+        if args.partition_size is not None:
+            msg = "Cannot output to stdout with '--output -' if --partition-size is supplied."
+            raise ce.UsageError(msg)
+
+
+def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[undocumented-public-function]
+    validate_args(args)
 
     pixwid: float = args.pixwid or args.pixwid_isoc * (
         1 + args.L_minus_R / args.R
@@ -285,21 +303,58 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[undocum
         ).transpose()
     )
     det_vvec_arr = pixhei * np.array([[0, 0, -1]], dtype=np.float64)
-    pg: cbfp.ProjGeom = cbfp.ProjGeom(
-        source_pos=source_pos_arr,
-        det_pos=det_pos_arr,
-        det_uvec=det_uvec_arr,
-        det_vvec=det_vvec_arr,
-        nu=nu,
-        nv=nv,
-    )
-    json_str: str = pg.json_str()
 
-    # Write the JSON output
-    fp = (
-        sys.stdout
-        if str(args.output) == "-"
-        else open(args.output, mode="w+", encoding="utf-8")
-    )
-    fp.write(json_str + "\n")
-    fp.close()  # Don't print anything to stdout after this point, because the file pointer is closed
+    # Partition into a series of projection sets, if applicable.
+    if args.partition_size is not None:
+        # Redefine the flat arrays to be partitioned into groups of length args.partition_size
+        ps_: int = args.partition_size
+        numprojs: int = source_pos_arr.shape[0]
+        nfiles: int = (numprojs + (ps_ - 1)) // ps_
+        # Before proceeding, make the directory and figure out how many digits the filenames need
+        # for the resulting projection files to be in correct lexicographic order.
+        pg_dir: pathlib.Path = args.output
+        pg_dir.mkdir()
+        # Avoid floating-point error by convert int to str and counting the characters.
+        ndigits: int = len(
+            str(nfiles - 1)
+        )  # -1 because zero-indexed filenames
+        for index, spa, dpa, duv, dvv, nu_, nv_ in zip(
+            itertools.count(),  # counts 0, 1, 2, ...
+            np.split(source_pos_arr, np.arange(ps_, numprojs, ps_)),
+            np.split(det_pos_arr, np.arange(ps_, numprojs, ps_)),
+            np.split(det_uvec_arr, np.arange(ps_, numprojs, ps_)),
+            itertools.repeat(det_vvec_arr),
+            itertools.repeat(nu),
+            itertools.repeat(nv),
+        ):
+            pg_fp: pathlib.Path = args.output.joinpath(
+                f"projgeom_{index:0{ndigits}d}.json"
+            )
+            pg: cbfp.ProjGeom = cbfp.ProjGeom(
+                source_pos=spa,
+                det_pos=dpa,
+                det_uvec=duv,
+                det_vvec=dvv,
+                nu=nu_,
+                nv=nv_,
+            )
+            pg.save(pg_fp)
+    else:
+        pg: cbfp.ProjGeom = cbfp.ProjGeom(
+            source_pos=source_pos_arr,
+            det_pos=det_pos_arr,
+            det_uvec=det_uvec_arr,
+            det_vvec=det_vvec_arr,
+            nu=nu,
+            nv=nv,
+        )
+        json_str: str = pg.json_str()
+
+        # Write the JSON output
+        fp = (
+            sys.stdout
+            if str(args.output) == "-"
+            else open(args.output, mode="w+", encoding="utf-8")
+        )
+        fp.write(json_str + "\n")
+        fp.close()  # Don't print anything to stdout after this point, because the file pointer is closed
