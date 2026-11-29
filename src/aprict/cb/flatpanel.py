@@ -532,7 +532,9 @@ class ProjGeom:  # ruff: ignore[eq-without-hash]
         return not self.__eq__(other)
 
     @dataclasses.dataclass(kw_only=True)
-    class _ProjGeomSerializable:
+    class _ProjGeomSerializable_v1_0:  # ruff: ignore[invalid-class-name]
+        """Version 1.0 of the serialized ProjGeom does not have a 'version' attribute, nor a version key in the JSON file."""
+
         source_pos: list[list | float]
         det_pos: list[list | float]
         det_uvec: list[list | float]
@@ -547,14 +549,42 @@ class ProjGeom:  # ruff: ignore[eq-without-hash]
             return json.dumps(self.json(), indent=2)
 
         @staticmethod
-        def _load_from_dict(d: dict) -> ProjGeom._ProjGeomSerializable:
-            return ProjGeom._ProjGeomSerializable(**d)
+        def _load_from_dict(d: dict) -> ProjGeom._ProjGeomSerializable_v1_0:
+            return ProjGeom._ProjGeomSerializable_v1_0(**d)
+
+        def _save_to_dict(self) -> dict:
+            return dataclasses.asdict(self)
+
+    @dataclasses.dataclass(kw_only=True)
+    class _ProjGeomSerializable_v1_1:  # ruff: ignore[invalid-class-name]
+        """Version 1.1 of the serialized ProjGeom format."""
+
+        source_pos: list[list | float]
+        det_pos: list[list | float]
+        det_uvec: list[list | float]
+        det_vvec: list[list | float]
+        nu: int | list[list | int]
+        nv: int | list[list | int]
+        version: typing.Literal["1.1"] = "1.1"
+
+        def json(self) -> dict:
+            return dataclasses.asdict(self)
+
+        def json_str(self) -> str:
+            return json.dumps(self.json(), indent=2)
+
+        @staticmethod
+        def _load_from_dict(d: dict) -> ProjGeom._ProjGeomSerializable_v1_1:
+            if d.get("version") != "1.1":
+                msg = "Internal error: version mismatch in ProjGeom. This is a bug."
+                raise ValueError(msg)
+            return ProjGeom._ProjGeomSerializable_v1_1(**d)
 
         def _save_to_dict(self) -> dict:
             return dataclasses.asdict(self)
 
     @property
-    def _pgserializable(self) -> _ProjGeomSerializable:
+    def _pgserializable(self) -> _ProjGeomSerializable_v1_1:
         source_pos = self.source_pos
         det_pos = self.det_pos
         det_uvec = self.det_uvec
@@ -590,7 +620,7 @@ class ProjGeom:  # ruff: ignore[eq-without-hash]
         shape = nv.shape
         shape = shape + (1,) * (projlistdim - nv.ndim)
         nv = np.reshape(nv, shape)
-        return self._ProjGeomSerializable(
+        return self._ProjGeomSerializable_v1_1(
             source_pos=source_pos.tolist(),
             det_pos=det_pos.tolist(),
             det_uvec=det_uvec.tolist(),
@@ -602,7 +632,7 @@ class ProjGeom:  # ruff: ignore[eq-without-hash]
     def json(self) -> dict:
         """Get a json dictionary representing this object."""
         # return dataclasses.asdict(self)
-        pgs: ProjGeom._ProjGeomSerializable = self._pgserializable
+        pgs: ProjGeom._ProjGeomSerializable_v1_1 = self._pgserializable
         return pgs._save_to_dict()  # ruff: ignore[private-member-access]
 
     def json_str(self) -> str:
@@ -610,16 +640,27 @@ class ProjGeom:  # ruff: ignore[eq-without-hash]
         return json.dumps(self.json(), indent=2)
 
     @staticmethod
-    def _load_from_serialized(pgs: ProjGeom._ProjGeomSerializable) -> ProjGeom:
-        return ProjGeom(
-            source_pos=np.array(pgs.source_pos, dtype=np.float32),
-            det_pos=np.array(pgs.det_pos, dtype=np.float32),
-            det_uvec=np.array(pgs.det_uvec, dtype=np.float32),
-            det_vvec=np.array(pgs.det_vvec, dtype=np.float32),
-            nu=np.array(pgs.nu, dtype=np.uint32),
-            nv=np.array(pgs.nv, dtype=np.uint32),
-            _skip_regularisation=True,
-        )
+    def _load_from_serialized(
+        pgs: ProjGeom._ProjGeomSerializable_v1_0
+        | ProjGeom._ProjGeomSerializable_v1_1,
+    ) -> ProjGeom:
+        match type(pgs):
+            case (
+                ProjGeom._ProjGeomSerializable_v1_0
+                | ProjGeom._ProjGeomSerializable_v1_1
+            ):
+                return ProjGeom(
+                    source_pos=np.array(pgs.source_pos, dtype=np.float32),
+                    det_pos=np.array(pgs.det_pos, dtype=np.float32),
+                    det_uvec=np.array(pgs.det_uvec, dtype=np.float32),
+                    det_vvec=np.array(pgs.det_vvec, dtype=np.float32),
+                    nu=np.array(pgs.nu, dtype=np.uint32),
+                    nv=np.array(pgs.nv, dtype=np.uint32),
+                    _skip_regularisation=True,
+                )
+            case _:
+                msg = "Unrecognised object. This is a bug."
+                raise ValueError(msg)
 
     @staticmethod
     def load(fpath: pathlib.Path | str) -> ProjGeom:
@@ -628,7 +669,21 @@ class ProjGeom:  # ruff: ignore[eq-without-hash]
         if not fpath.exists():
             raise FileNotFoundError(fpath)
         with open(fpath, mode="r", encoding="utf-8") as f:
-            pgs = ProjGeom._ProjGeomSerializable(**json.load(f))
+            d = json.load(f)
+        version_to_cls: dict[str | None, type] = {
+            None: ProjGeom._ProjGeomSerializable_v1_0,
+            "1.1": ProjGeom._ProjGeomSerializable_v1_1,
+        }
+        version: str | None = d.get("version")
+        if version not in version_to_cls.keys():
+            msg = f"Unknown version identifier: '{version:s}'"
+            raise ValueError(msg)
+        cls = version_to_cls[version]
+        try:
+            pgs = cls(**d)
+        except Exception as e:
+            msg = "Failed to decode the file's JSON as a valid ProjGeom specification."
+            raise ValueError(msg) from e
         return ProjGeom._load_from_serialized(pgs)
 
     def save(
