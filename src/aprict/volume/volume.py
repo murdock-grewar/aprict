@@ -567,9 +567,10 @@ class FBVolume:
 
     def flip(self, axis: int | str) -> None:
         """Flip the phantom along one of the three axes."""
-        self.shapes = [  # ty:ignore[invalid-assignment]
-            FBVolume._flip_shape(shape, axis=axis) for shape in self.shapes
-        ]
+        self.shapes = np.array(
+            [FBVolume._flip_shape(shape, axis=axis) for shape in self.shapes],
+            dtype=fv.Shape,
+        )
 
     @classmethod
     def _translate_shape(cls, shape, axis: int | str, amount: float):  # ruff: ignore[missing-type-function-argument, missing-return-type-class-method]
