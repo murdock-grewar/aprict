@@ -80,7 +80,7 @@ _progdesc = "Perform an FBP reconstruction from cylindrical flat-panel cone-beam
     ce.option(
         "--geom",
         required=True,
-        metavar="projgeom.json",
+        metavar="projgeom.json OR path/to/geoms/",
         type=click.Path(
             path_type=pathlib.Path,
             writable=False,  # don't need write access
@@ -88,12 +88,12 @@ _progdesc = "Perform an FBP reconstruction from cylindrical flat-panel cone-beam
             dir_okay=True,
             allow_dash=False,
         ),
-        help="Path to saved ProjGeom object.",
+        help="Path to saved ProjGeom .json file, or a directory of such files.",
     ),
     ce.option(
         "--projs",
         required=True,
-        metavar="projdata.npy",
+        metavar="projdata.npy OR path/to/projs/",
         type=click.Path(
             path_type=pathlib.Path,
             writable=False,  # don't need write access
@@ -101,7 +101,7 @@ _progdesc = "Perform an FBP reconstruction from cylindrical flat-panel cone-beam
             dir_okay=True,
             allow_dash=False,
         ),
-        help="Path to the numpy array containing the transmission data.",
+        help="Path to a numpy array containing the transmission data, or a directory of such files.",
     ),
     ce.option(
         "--voxwid",
