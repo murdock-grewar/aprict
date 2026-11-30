@@ -304,50 +304,20 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[undocum
     )
     det_vvec_arr = pixhei * np.array([[0, 0, -1]], dtype=np.float64)
 
+    pg: cbfp.ProjGeom = cbfp.ProjGeom(
+        source_pos=source_pos_arr,
+        det_pos=det_pos_arr,
+        det_uvec=det_uvec_arr,
+        det_vvec=det_vvec_arr,
+        nu=nu,
+        nv=nv,
+    )
+
     # Partition into a series of projection sets, if applicable.
     if args.partition_size is not None:
-        # Redefine the flat arrays to be partitioned into groups of length args.partition_size
-        ps_: int = args.partition_size
-        numprojs: int = source_pos_arr.shape[0]
-        nfiles: int = (numprojs + (ps_ - 1)) // ps_
-        # Before proceeding, make the directory and figure out how many digits the filenames need
-        # for the resulting projection files to be in correct lexicographic order.
-        pg_dir: pathlib.Path = args.output
-        pg_dir.mkdir()
-        # Avoid floating-point error by convert int to str and counting the characters.
-        ndigits: int = len(
-            str(nfiles - 1)
-        )  # -1 because zero-indexed filenames
-        for index, spa, dpa, duv, dvv, nu_, nv_ in zip(
-            itertools.count(),  # counts 0, 1, 2, ...
-            np.split(source_pos_arr, np.arange(ps_, numprojs, ps_)),
-            np.split(det_pos_arr, np.arange(ps_, numprojs, ps_)),
-            np.split(det_uvec_arr, np.arange(ps_, numprojs, ps_)),
-            itertools.repeat(det_vvec_arr),
-            itertools.repeat(nu),
-            itertools.repeat(nv),
-        ):
-            pg_fp: pathlib.Path = args.output.joinpath(
-                f"projgeom_{index:0{ndigits}d}.json"
-            )
-            pg: cbfp.ProjGeom = cbfp.ProjGeom(
-                source_pos=spa,
-                det_pos=dpa,
-                det_uvec=duv,
-                det_vvec=dvv,
-                nu=nu_,
-                nv=nv_,
-            )
-            pg.save(pg_fp)
+        pgs: list[cbfp.ProjGeom] = pg.partitioned(args.partition_size)
+        cbfp.ProjGeom.save_list(pgs, new_dir=args.output)
     else:
-        pg: cbfp.ProjGeom = cbfp.ProjGeom(
-            source_pos=source_pos_arr,
-            det_pos=det_pos_arr,
-            det_uvec=det_uvec_arr,
-            det_vvec=det_vvec_arr,
-            nu=nu,
-            nv=nv,
-        )
         json_str: str = pg.json_str()
 
         # Write the JSON output

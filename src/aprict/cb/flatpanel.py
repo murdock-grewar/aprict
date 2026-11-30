@@ -722,6 +722,22 @@ class ProjGeom:  # ruff: ignore[eq-without-hash]
         with open(fpath, mode="w+", encoding="utf-8") as f:
             f.write(self.json_str())
 
+    @staticmethod
+    def save_list(
+        pg_list: list[ProjGeom], *, new_dir: pathlib.Path | str
+    ) -> None:
+        """Save a list of ProjGeom objects into a new directory."""
+        new_dir: pathlib.Path = pathlib.Path(
+            new_dir
+        )  # coerce to pathlib.Path type
+        new_dir.mkdir(exist_ok=False)  # should catch existing file/directory
+        ndigits: int = len(
+            str(len(pg_list) - 1)
+        )  # number of digits needed, with indexing beginning from 0
+        for index, pg in enumerate(pg_list):
+            fn = f"projgeom_{index:0{ndigits}d}.json"
+            pg.save(new_dir.joinpath(fn))
+
     def to_proj_spec_array(
         self,
     ) -> np.ndarray[tuple[int, ...], np.dtype[structs.proj_spec]]:  # ty:ignore[invalid-type-arguments]
