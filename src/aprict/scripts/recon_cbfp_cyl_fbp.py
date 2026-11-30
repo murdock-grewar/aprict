@@ -754,7 +754,7 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
                 )
                 # Increment the slice
                 sl_start += num_projs_per_chunk_
-        curr_pg_proj_offset += pg.num_projs
+            curr_pg_proj_offset += pg.num_projs
 
     return (
         pg,
