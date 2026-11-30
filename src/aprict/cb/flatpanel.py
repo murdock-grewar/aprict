@@ -370,7 +370,8 @@ class ProjGeom:  # ruff: ignore[eq-without-hash]
     @property
     def projs_list_shape(self) -> tuple[int, ...]:
         """The broadcast shape of the projection list. If a flat list was provided, then this will be a 1-tuple like (N,)."""
-        return np.broadcast_shapes(
+        # For some reason, when there's an empty tuple, this gets broadcast to (1,), so I have to handle this case myself.
+        shapes = (
             self.source_pos.shape[:-1],
             self.det_pos.shape[:-1],
             self.det_uvec.shape[:-1],
@@ -378,10 +379,15 @@ class ProjGeom:  # ruff: ignore[eq-without-hash]
             self.nu.shape,
             self.nv.shape,
         )
+        if () in shapes:
+            return ()
+        return np.broadcast_shapes(*shapes)
 
     @property
     def num_projs(self) -> int:
         """The number of cone-beam projections."""
+        if self.projs_list_shape == ():
+            return 0
         return math.prod(self.projs_list_shape)
 
     def sliced(

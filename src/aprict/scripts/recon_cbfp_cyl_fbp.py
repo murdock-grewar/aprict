@@ -389,7 +389,7 @@ def validate_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex-
 
 def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
     projdata_paths: list[pathlib.Path],
-    pgs: list[cbfp.ProjGeom],
+    pgs_in: list[cbfp.ProjGeom],
     num_rot_angs: int
     | None,  # set to None to use a single random angle per CB projection
     *,
@@ -435,19 +435,25 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
     if fan_beam_mode or fdk_mode:
         num_rot_angs = 1
     # Slice the list of ProjGeom objects.
-    if slice_projs is not None:
-        start, stop = slice_projs.start, slice_projs.stop
-        index_current: int = 0
-        for index, pg in enumerate(pgs):
-            pgs[index] = pg.sliced(
-                slice(
-                    0 if start is None else max(0, start - index_current),
-                    pg.num_projs
-                    if stop is None
-                    else max(0, stop - index_current),
-                )
+    pgs: list[cbfp.ProjGeom] = []
+    data_mm_s: list[np.memmap] = []
+    slice_projs = slice(None, None) if slice_projs is None else slice_projs
+    start, stop = slice_projs.start, slice_projs.stop
+    index_current: int = 0
+    for index, (pg, projdata_path) in enumerate(zip(pgs_in, projdata_paths)):
+        pg_slice = slice(
+            0 if start is None else max(0, start - index_current),
+            pg.num_projs if stop is None else max(0, stop - index_current),
+        )
+        pg_sliced = pg.sliced(pg_slice)
+        if pg_sliced.num_projs > 0:
+            pgs.append(pg_sliced)
+            data_mm_s.append(
+                np.lib.format.open_memmap(projdata_path, mode="r")[
+                    pg_slice
+                ]  # Note: a contiguous slice is still a memmap object. ty is bugged.  # ty:ignore[invalid-argument-type]
             )
-            index_current += pg.num_projs
+        index_current += pg.num_projs
     if autorange_z:
         pgs = [
             pg.translated(
@@ -464,14 +470,6 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
         ]
     if rotate_xy != 0:
         pgs = [pg.rotated(xy_rads=rotate_xy) for pg in pgs]
-    # After slicing the pg objects, many of them may be left empty.
-    # Here, we prune the empty ones
-    data_mm_s: list[np.memmap] = [
-        np.lib.format.open_memmap(projdata_path, mode="r")[slice_projs]
-        for pg, projdata_path in zip(pgs, projdata_paths)
-        if pg.num_projs > 0
-    ]  # Note: a contiguous slice is still a memmap object. ty is bugged.  # ty:ignore[invalid-assignment]
-    pgs = [pg for pg in pgs if pg.num_projs > 0]
     tot_num_projs: int = sum(pg.num_projs for pg in pgs)
 
     # Validate input geometries
@@ -897,7 +895,7 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
         zs_max,
     ) = get_filtered_projectionset_generator(
         projdata_paths=projs_paths,
-        pgs=pgs_raw,
+        pgs_in=pgs_raw,
         fan_beam_mode=args.fan_beam,
         fdk_mode=args.fdk_geom,
         num_rot_angs=args.num_rot_angs,
@@ -1166,7 +1164,7 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
                 zs_max,
             ) = get_filtered_projectionset_generator(
                 projdata_paths=projs_paths,
-                pgs=pgs_raw,
+                pgs_in=pgs_raw,
                 fan_beam_mode=args.fan_beam,
                 fdk_mode=args.fdk_geom,
                 num_rot_angs=args.num_rot_angs,

@@ -85,7 +85,7 @@ _progdesc = "Perform an FBP reconstruction from cylindrical flat-panel cone-beam
             path_type=pathlib.Path,
             writable=False,  # don't need write access
             file_okay=True,
-            dir_okay=False,
+            dir_okay=True,
             allow_dash=False,
         ),
         help="Path to saved ProjGeom object.",
@@ -98,7 +98,7 @@ _progdesc = "Perform an FBP reconstruction from cylindrical flat-panel cone-beam
             path_type=pathlib.Path,
             writable=False,  # don't need write access
             file_okay=True,
-            dir_okay=False,
+            dir_okay=True,
             allow_dash=False,
         ),
         help="Path to the numpy array containing the transmission data.",
@@ -375,14 +375,24 @@ def validate_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex-
         msg = "Cannot use --plot-mode NEUROGLANCER because the relevant modules are not installed."
         raise ce.UsageError(msg)
 
-    if not args.geom.is_file():
-        msg = f"'{args.geom!s}' is not a file."
+    if not (args.geom.is_file() or args.geom.is_dir()):
+        msg = f"'{args.geom!s}' is neither a file or a directory."
+        raise ce.UsageError(msg)
+    if not (args.projs.is_file() or args.projs.is_dir()):
+        msg = f"'{args.projs!s}' is neither a file or a directory."
+        raise ce.UsageError(msg)
+
+    if args.geom.is_file() and args.projs.is_dir():
+        msg = f"'{args.geom!s}' is a file, but '{args.projs!s}' is a directory. They should match."
+        raise ce.UsageError(msg)
+    if args.geom.is_dir() and args.projs.is_file():
+        msg = f"'{args.geom!s}' is a directory, but '{args.projs!s}' is a file. They should match."
         raise ce.UsageError(msg)
 
 
 def get_projectionset_generator(  # ruff: ignore[complex-structure]
-    projdata_path: pathlib.Path,
-    pg: cbfp.ProjGeom,
+    projdata_paths: list[pathlib.Path],
+    pgs_in: list[cbfp.ProjGeom],
     *,
     slice_projs: slice[int | None, int | None, None] | None,
     autorange_z: bool,
@@ -413,76 +423,83 @@ def get_projectionset_generator(  # ruff: ignore[complex-structure]
     int,
 ]:
     """Process input data and output something which can be given to an FBP recon object."""
+    # Slice the list of ProjGeom objects.
+    pgs: list[cbfp.ProjGeom] = []
+    data_mm_s: list[np.memmap] = []
+    slice_projs = slice(None, None) if slice_projs is None else slice_projs
+    start, stop = slice_projs.start, slice_projs.stop
+    index_current: int = 0
+    for index, (pg, projdata_path) in enumerate(zip(pgs_in, projdata_paths)):
+        pg_slice = slice(
+            0 if start is None else max(0, start - index_current),
+            pg.num_projs if stop is None else max(0, stop - index_current),
+        )
+        pg_sliced = pg.sliced(pg_slice)
+        if pg_sliced.num_projs > 0:
+            pgs.append(pg_sliced)
+            data_mm_s.append(
+                np.lib.format.open_memmap(projdata_path, mode="r")[
+                    pg_slice
+                ]  # Note: a contiguous slice is still a memmap object. ty is bugged.  # ty:ignore[invalid-argument-type]
+            )
+        index_current += pg.num_projs
     if autorange_z:
-        pg = pg.translated(
-            x=0,
-            y=0,
-            z=-(pg.source_pos[:, 2].max() + pg.source_pos[:, 2].min()) / 2,
-        )
-    if slice_projs is not None:
-        pg = pg.sliced(slice_projs)
+        pgs = [
+            pg.translated(
+                x=0,
+                y=0,
+                z=-(pg.source_pos[:, 2].max() + pg.source_pos[:, 2].min()) / 2,
+            )
+            for pg in pgs
+        ]
     if flip_x or flip_y or flip_z:
-        pg = pg.flipped(flip_x=flip_x, flip_y=flip_y, flip_z=flip_z)
+        pgs = [
+            pg.flipped(flip_x=flip_x, flip_y=flip_y, flip_z=flip_z)
+            for pg in pgs
+        ]
     if rotate_xy != 0:
-        pg = pg.rotated(xy_rads=rotate_xy)
-    data_mm: np.memmap = np.lib.format.open_memmap(
-        projdata_path, mode="r"
-    )[
-        slice_projs
-    ]  # Note: a contiguous slice is still a memmap object  # ty:ignore[invalid-assignment]
+        pgs = [pg.rotated(xy_rads=rotate_xy) for pg in pgs]
+    tot_num_projs: int = sum(pg.num_projs for pg in pgs)  # ruff: ignore[unused-variable]
 
-    # By default, aim to use 1/16 of the VRAM to store a projection set
-    # There seems to be some signiicant overhead for projection chunks which favours
-    # larger chunk sizes.
-    if num_projs_per_chunk is None:
-        _, gpu_capacity_mb = lib.gpu_tools.get_gpu_mb_used_and_total()
-        target_mbs: float = vram_alloc * (1 / 16) * gpu_capacity_mb
-        mbs_per_projs: float = (
-            data_mm.itemsize * math.prod(data_mm.shape[1:]) / 1024**2
-        )
-        num_projs_per_chunk: int = max(
-            1, min(pg.num_projs, math.floor(target_mbs / mbs_per_projs))
-        )
-
-    # Extract the needed information from the projection geometry
-    if len(pg.projs_list_shape) != 1:
-        msg = f"Input projection geometry has a non-flat shape: {pg.projs_list_shape}. This isn't supported by this script."
-        raise NotImplementedError(msg)
-    if not np.all(pg.nu == pg.nu[0]):
-        msg = "Inconsistent horizontal resolution of detector."
-        raise NotImplementedError(msg)
-    nu = int(pg.nu[0])
-    if not np.all(pg.nv == pg.nv[0]):
-        msg = "Inconsistent vertical resolution of detector."
-        raise NotImplementedError(msg)
-    nv = int(pg.nv[0])
-    pixwids = np.linalg.norm(pg.det_uvec, axis=1)
-    if not np.all(np.isclose(pixwids, pixwids[0])):
-        msg = "Inconsistent pixel widths of detector."
-        raise NotImplementedError(msg)
-    pixwid = pixwids[0]
-    pixheis = np.linalg.norm(pg.det_vvec, axis=1)
-    if not np.all(np.isclose(pixheis, pixheis[0])):
-        msg = "Inconsistent pixel heights of detector."
-        raise NotImplementedError(msg)
-    pixhei = pixheis[0]
-    if not np.isclose(pixwid, pixhei):
-        msg = "Non-square pixels of detector."
-        raise NotImplementedError(msg)
-    Rs = np.sqrt(  # ruff: ignore[non-lowercase-variable-in-function]
-        np.square(pg.source_pos[:, 0]) + np.square(pg.source_pos[:, 1])
-    )
-    if not np.all(np.isclose(Rs, Rs[0])):
-        msg = "Inconsistent source radius."
-        raise NotImplementedError(msg)
-    R = Rs[0]  # ruff: ignore[non-lowercase-variable-in-function]
-    Ls = Rs + np.sqrt(  # ruff: ignore[non-lowercase-variable-in-function]
-        np.square(pg.det_pos[:, 0]) + np.square(pg.det_pos[:, 1])
-    )
-    if not np.all(np.isclose(Ls, Ls[0])):
-        msg = "Inconsistent source-to-detector length."
-        raise NotImplementedError(msg)
-    L = Ls[0]  # ruff: ignore[non-lowercase-variable-in-function]
+    # Validate input geometries
+    # NOTE: this is currently very stringent--- more than it needs to be. I just want to make sure that the projections input to this method are consistent with a standard flat-panel geometry.
+    pg0 = pgs[0]
+    nu: int = int(pg0.nu[0])
+    nv: int = int(pg0.nv[0])
+    pixwid: float = float(np.linalg.norm(pg0.det_uvec[0], axis=0))
+    pixhei: float = float(np.linalg.norm(pg0.det_vvec[0], axis=0))
+    R: float = float(  # ruff: ignore[non-lowercase-variable-in-function]
+        np.linalg.norm(pg0.source_pos[0, 0:2])
+    )  # TODO: support cylindrical trajectories where the axis of the cylinder is not on the z axis. It could be offset.  # ruff: ignore[line-contains-todo]
+    L: float = (  # ruff: ignore[non-lowercase-variable-in-function]
+        R + float(np.linalg.norm(pg0.det_pos[0, 0:2]))
+    )  # TODO: support cylindrical trajectories where the axis of the cylinder is not on the z axis. It could be offset.  # ruff: ignore[line-contains-todo]
+    for pg in pgs:
+        if len(pg.projs_list_shape) != 1:
+            msg = f"Input projection geometry has a non-flat shape: {pg.projs_list_shape}. This isn't supported by this script."
+            raise NotImplementedError(msg)
+        if not np.all(pg.nu == nu):
+            msg = "Inconsistent horizontal resolution of detector."
+            raise NotImplementedError(msg)
+        if not np.all(pg.nv == nv):
+            msg = "Inconsistent vertical resolution of detector."
+            raise NotImplementedError(msg)
+        pixwids = np.linalg.norm(pg.det_uvec, axis=1)
+        if not np.all(np.isclose(pixwids, pixwid)):
+            msg = "Inconsistent pixel widths of detector."
+            raise NotImplementedError(msg)
+        pixheis = np.linalg.norm(pg.det_vvec, axis=1)
+        if not np.all(np.isclose(pixheis, pixhei)):
+            msg = "Inconsistent pixel heights of detector."
+            raise NotImplementedError(msg)
+        Rs = np.linalg.norm(pg.source_pos[:, 0:2], axis=1)  # ruff: ignore[non-lowercase-variable-in-function]
+        if not np.all(np.isclose(Rs, R)):
+            msg = "Inconsistent source radius."
+            raise NotImplementedError(msg)
+        Ls = Rs + np.linalg.norm(pg.det_pos[:, 0:2], axis=1)  # ruff: ignore[non-lowercase-variable-in-function]
+        if not np.all(np.isclose(Ls, L)):
+            msg = "Inconsistent source-to-detector length."
+            raise NotImplementedError(msg)
 
     # Compute vartheta_v and friends
     _dethei = nv * pixhei  # ruff: ignore[used-dummy-variable]
@@ -496,8 +513,8 @@ def get_projectionset_generator(  # ruff: ignore[complex-structure]
         L,
     )
 
-    zs_max = float(pg.source_pos[:, 2].max())
-    zs_min = float(pg.source_pos[:, 2].min())
+    zs_max = float(max(pg.source_pos[:, 2].max() for pg in pgs))
+    zs_min = float(min(pg.source_pos[:, 2].min() for pg in pgs))
     recon_support_radius: float = R * np.sin(np.arctan(pixwid * nu / 2 / L))
     recon_support_height: float = max(
         0,
@@ -514,6 +531,23 @@ def get_projectionset_generator(  # ruff: ignore[complex-structure]
     )
     # _hdiff will be used to quickly prune projections that don't intersect the volume
     hdiff_: float = np.tan(vartheta_v) * (R + max_r_of_any_volpoint)
+
+    # NOTE: currently I assume that all the input geometries are alike, with the same number of pixels
+    # etc. So, I just read data_mm_s[0]. This can be generalised in the future to support datasets with varying
+    # resolutions etc.
+    #
+    # By default, aim to use 1/16 of the VRAM to store a projection set
+    # There seems to be some signiicant overhead for projection chunks which favours
+    # larger chunk sizes.
+    if num_projs_per_chunk is None:
+        _, gpu_capacity_mb = lib.gpu_tools.get_gpu_mb_used_and_total()
+        target_mbs: float = vram_alloc * (1 / 16) * gpu_capacity_mb
+        mbs_per_projs: float = (
+            data_mm_s[0].itemsize * math.prod(data_mm_s[0].shape[1:]) / 1024**2
+        )
+        num_projs_per_chunk: int = max(
+            1, min(pg.num_projs, math.floor(target_mbs / mbs_per_projs))
+        )
 
     # Do not apply this here!
     # The soft-zeroing of the weights needs to apply to the weights with
@@ -537,41 +571,54 @@ def get_projectionset_generator(  # ruff: ignore[complex-structure]
     # Figure out ahead of time how many projections need to be considered.
     # This is helpful progress bar / time estimates.
     tot_num_nonskipped_projs: int = 0
-    sl_start: int = 0
-    while sl_start < pg.num_projs:
-        sl = slice(sl_start, min(pg.num_projs, sl_start + num_projs_per_chunk))
-        pg_sl = pg.sliced(sl)
-        if is_inrange(pg_sl):
-            tot_num_nonskipped_projs += sl.stop - sl.start
-        sl_start += num_projs_per_chunk
-
-    def _gen() -> typing.Generator[
-        tuple[slice[int, int, None], tuple[cbfp.ProjectionSet, ...] | None]
-    ]:
+    for pg in pgs:
         sl_start: int = 0
         while sl_start < pg.num_projs:
             sl = slice(
                 sl_start, min(pg.num_projs, sl_start + num_projs_per_chunk)
             )
-
-            # If projections are totally out of range of the volume, then skip
             pg_sl = pg.sliced(sl)
-            if not is_inrange(pg_sl):
-                # Projections are totally out of range of the volume. Skip loading these projections.
+            if is_inrange(pg_sl):
+                tot_num_nonskipped_projs += sl.stop - sl.start
+            sl_start += num_projs_per_chunk
+
+    def _gen() -> typing.Generator[
+        tuple[slice[int, int, None], tuple[cbfp.ProjectionSet, ...] | None]
+    ]:
+        curr_pg_proj_offset: int = 0
+        for pg, data_mm in zip(pgs, data_mm_s):
+            sl_start: int = 0
+            while sl_start < pg.num_projs:
+                sl = slice(
+                    sl_start, min(pg.num_projs, sl_start + num_projs_per_chunk)
+                )
+
+                # If projections are totally out of range of the volume, then skip
+                pg_sl = pg.sliced(sl)
+                if not is_inrange(pg_sl):
+                    # Projections are totally out of range of the volume. Skip loading these projections.
+                    # Increment the slice
+                    sl_start += num_projs_per_chunk
+                    continue
+
+                # Create ProjectionSet with filtered data in buffer
+                filt_arrs = [cp.array(data_mm[sl])]
+                pss = [
+                    cbfp.ProjectionSet(pg.sliced(sl), data=filt_arr)
+                    for filt_arr in filt_arrs
+                ]
+                # Yield
+                # yield sl, tuple(pss)
+                yield (
+                    slice(
+                        sl.start + curr_pg_proj_offset,
+                        sl.stop + curr_pg_proj_offset,
+                    ),
+                    tuple(pss),
+                )
                 # Increment the slice
                 sl_start += num_projs_per_chunk
-                continue
-
-            # Create ProjectionSet with filtered data in buffer
-            filt_arrs = [cp.array(data_mm[sl])]
-            pss = [
-                cbfp.ProjectionSet(pg.sliced(sl), data=filt_arr)
-                for filt_arr in filt_arrs
-            ]
-            # Yield
-            yield sl, tuple(pss)
-            # Increment the slice
-            sl_start += num_projs_per_chunk
+            curr_pg_proj_offset += pg.num_projs
 
     return (
         pg,
@@ -699,7 +746,19 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
     ################# Define helper methods ##################
     ##########################################################
     vol_dtype = np.float32
-    pg_raw: cbfp.ProjGeom = cbfp.ProjGeom.load(args.geom)
+    geom_singleton: bool = args.geom.is_file()
+    pgs_raw: list[cbfp.ProjGeom] = [
+        cbfp.ProjGeom.load(geompath)
+        for geompath in (
+            [args.geom] if geom_singleton else sorted(args.geom.iterdir())
+        )
+    ]
+    projs_paths: list[pathlib.Path] = [
+        pp
+        for pp in (
+            [args.projs] if geom_singleton else sorted(args.projs.iterdir())
+        )
+    ]
 
     def bytes_at_zindex_mini(zindex_mini: int) -> int:
         """Return the number of volume bytes that need to be stored in memory to handle the zindex_mini value."""
@@ -913,8 +972,8 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
             zs_max,
             tot_num_nonskipped_projs,
         ) = get_projectionset_generator(
-            projdata_path=args.projs,
-            pg=pg_raw,
+            projdata_paths=projs_paths,
+            pgs_in=pgs_raw,
             slice_projs=args.slice_projs,
             autorange_z=args.autorange_z,
             flip_x=args.flip_x,
@@ -1082,8 +1141,8 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
                 _zs_max,
                 tot_num_nonskipped_projs,
             ) = get_projectionset_generator(
-                projdata_path=args.projs,
-                pg=pg_raw,
+                projdata_paths=projs_paths,
+                pgs_in=pgs_raw,
                 slice_projs=args.slice_projs,
                 autorange_z=args.autorange_z,
                 flip_x=args.flip_x,
