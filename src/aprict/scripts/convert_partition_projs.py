@@ -13,7 +13,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Partition a ProjGeom .json file into a series of ProjGeom .json files in a new directory."""
+"""Partition a projections .npy file into a series of projection .npy files in a new directory."""
 
 import pathlib
 import types
@@ -25,7 +25,7 @@ import numpy as np
 from .. import logtools
 from ..lib import ne_tools
 
-_progdesc = "Partition a ProjGeom .json file into a series of ProjGeom .json files in a new directory."
+_progdesc = "Partition a projections .npy file into a series of projection .npy files in a new directory."
 
 
 @ce.command(
