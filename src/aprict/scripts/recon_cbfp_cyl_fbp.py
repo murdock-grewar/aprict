@@ -85,7 +85,7 @@ _progdesc = "Perform an FBP reconstruction from cylindrical flat-panel cone-beam
             path_type=pathlib.Path,
             writable=False,  # don't need write access
             file_okay=True,
-            dir_okay=False,
+            dir_okay=True,
             allow_dash=False,
         ),
         help="Path to saved ProjGeom object.",
@@ -98,7 +98,7 @@ _progdesc = "Perform an FBP reconstruction from cylindrical flat-panel cone-beam
             path_type=pathlib.Path,
             writable=False,  # don't need write access
             file_okay=True,
-            dir_okay=False,
+            dir_okay=True,
             allow_dash=False,
         ),
         help="Path to the numpy array containing the transmission data.",
@@ -372,14 +372,24 @@ def validate_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex-
         msg = "Cannot use --plot-mode NEUROGLANCER because the relevant modules are not installed."
         raise ce.UsageError(msg)
 
-    if not args.geom.is_file():
-        msg = f"'{args.geom!s}' is not a file."
+    if not (args.geom.is_file() or args.geom.is_dir()):
+        msg = f"'{args.geom!s}' is neither a file or a directory."
+        raise ce.UsageError(msg)
+    if not (args.projs.is_file() or args.projs.is_dir()):
+        msg = f"'{args.projs!s}' is neither a file or a directory."
+        raise ce.UsageError(msg)
+
+    if args.geom.is_file() and args.projs.is_dir():
+        msg = f"'{args.geom!s}' is a file, but '{args.projs!s}' is a directory. They should match."
+        raise ce.UsageError(msg)
+    if args.geom.is_dir() and args.projs.is_file():
+        msg = f"'{args.geom!s}' is a directory, but '{args.projs!s}' is a file. They should match."
         raise ce.UsageError(msg)
 
 
 def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
-    projdata_path: pathlib.Path,
-    pg: cbfp.ProjGeom,
+    projdata_paths: list[pathlib.Path],
+    pgs: list[cbfp.ProjGeom],
     num_rot_angs: int
     | None,  # set to None to use a single random angle per CB projection
     *,
@@ -424,87 +434,85 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
         raise ValueError(msg)
     if fan_beam_mode or fdk_mode:
         num_rot_angs = 1
-    if autorange_z:
-        pg = pg.translated(
-            x=0,
-            y=0,
-            z=-(pg.source_pos[:, 2].max() + pg.source_pos[:, 2].min()) / 2,
-        )
+    # Slice the list of ProjGeom objects.
     if slice_projs is not None:
-        pg = pg.sliced(slice_projs)
+        start, stop = slice_projs.start, slice_projs.stop
+        index_current: int = 0
+        for index, pg in enumerate(pgs):
+            pgs[index] = pg.sliced(
+                slice(
+                    0 if start is None else max(0, start - index_current),
+                    pg.num_projs
+                    if stop is None
+                    else max(0, stop - index_current),
+                )
+            )
+            index_current += pg.num_projs
+    if autorange_z:
+        pgs = [
+            pg.translated(
+                x=0,
+                y=0,
+                z=-(pg.source_pos[:, 2].max() + pg.source_pos[:, 2].min()) / 2,
+            )
+            for pg in pgs
+        ]
     if flip_x or flip_y or flip_z:
-        pg = pg.flipped(flip_x=flip_x, flip_y=flip_y, flip_z=flip_z)
+        pgs = [
+            pg.flipped(flip_x=flip_x, flip_y=flip_y, flip_z=flip_z)
+            for pg in pgs
+        ]
     if rotate_xy != 0:
-        pg = pg.rotated(xy_rads=rotate_xy)
-    data_mm: np.memmap = np.lib.format.open_memmap(
-        projdata_path, mode="r"
-    )[
-        slice_projs
-    ]  # Note: a contiguous slice is still a memmap object  # ty:ignore[invalid-assignment]
+        pgs = [pg.rotated(xy_rads=rotate_xy) for pg in pgs]
+    # After slicing the pg objects, many of them may be left empty.
+    # Here, we prune the empty ones
+    data_mm_s: list[np.memmap] = [
+        np.lib.format.open_memmap(projdata_path, mode="r")[slice_projs]
+        for pg, projdata_path in zip(pgs, projdata_paths)
+        if pg.num_projs > 0
+    ]  # Note: a contiguous slice is still a memmap object. ty is bugged.  # ty:ignore[invalid-assignment]
+    pgs = [pg for pg in pgs if pg.num_projs > 0]
+    tot_num_projs: int = sum(pg.num_projs for pg in pgs)
 
-    # By default, aim to use 1/16 of the VRAM to store a projection set
-    # There seems to be some signiicant overhead for projection chunks which favours
-    # larger chunk sizes.
-    if filt_chunk_size is None:
-        _, gpu_capacity_mb = lib.gpu_tools.get_gpu_mb_used_and_total()
-        target_mbs: float = vram_alloc * gpu_capacity_mb
-        mbs_per_projs: float = (
-            data_mm.itemsize * math.prod(data_mm.shape[1:]) / 1024**2
-        )
-        # The actual VRAM allocation is much, much larger than this chunk size.
-        # So, we'll insert a fudge factor. In the future, I should probably determine the VRAM
-        # usage of the FBPFilterer in a predictable manner.
-        fudge_factor: float = 10
-        filt_chunk_size: int = max(
-            1,
-            min(
-                pg.num_projs,
-                math.floor(target_mbs / mbs_per_projs / fudge_factor),
-            ),
-        )
-
-    if num_projs_per_chunk is None:
-        num_projs_per_chunk: int = filt_chunk_size
-
-    # Extract the needed information from the projection geometry
-    if len(pg.projs_list_shape) != 1:
-        msg = f"Input projection geometry has a non-flat shape: {pg.projs_list_shape}. This isn't supported by this script."
-        raise NotImplementedError(msg)
-    if not np.all(pg.nu == pg.nu[0]):
-        msg = "Inconsistent horizontal resolution of detector."
-        raise NotImplementedError(msg)
-    nu = int(pg.nu[0])
-    if not np.all(pg.nv == pg.nv[0]):
-        msg = "Inconsistent vertical resolution of detector."
-        raise NotImplementedError(msg)
-    nv = int(pg.nv[0])
-    pixwids = np.linalg.norm(pg.det_uvec, axis=1)
-    if not np.all(np.isclose(pixwids, pixwids[0])):
-        msg = "Inconsistent pixel widths of detector."
-        raise NotImplementedError(msg)
-    pixwid = pixwids[0]
-    pixheis = np.linalg.norm(pg.det_vvec, axis=1)
-    if not np.all(np.isclose(pixheis, pixheis[0])):
-        msg = "Inconsistent pixel heights of detector."
-        raise NotImplementedError(msg)
-    pixhei = pixheis[0]
-    if not np.isclose(pixwid, pixhei):
-        msg = "Non-square pixels of detector."
-        raise NotImplementedError(msg)
-    Rs = np.sqrt(  # ruff: ignore[non-lowercase-variable-in-function]
-        np.square(pg.source_pos[:, 0]) + np.square(pg.source_pos[:, 1])
-    )
-    if not np.all(np.isclose(Rs, Rs[0])):
-        msg = "Inconsistent source radius."
-        raise NotImplementedError(msg)
-    R = Rs[0]  # ruff: ignore[non-lowercase-variable-in-function]
-    Ls = Rs + np.sqrt(  # ruff: ignore[non-lowercase-variable-in-function]
-        np.square(pg.det_pos[:, 0]) + np.square(pg.det_pos[:, 1])
-    )
-    if not np.all(np.isclose(Ls, Ls[0])):
-        msg = "Inconsistent source-to-detector length."
-        raise NotImplementedError(msg)
-    L = Ls[0]  # ruff: ignore[non-lowercase-variable-in-function]
+    # Validate input geometries
+    # NOTE: this is currently very stringent--- more than it needs to be. I just want to make sure that the projections input to this method are consistent with a standard flat-panel geometry.
+    pg0 = pgs[0]
+    nu: int = int(pg0.nu[0])
+    nv: int = int(pg0.nv[0])
+    pixwid: float = float(np.linalg.norm(pg0.det_uvec[0], axis=0))
+    pixhei: float = float(np.linalg.norm(pg0.det_vvec[0], axis=0))
+    R: float = float(  # ruff: ignore[non-lowercase-variable-in-function]
+        np.linalg.norm(pg0.source_pos[0, 0:2])
+    )  # TODO: support cylindrical trajectories where the axis of the cylinder is not on the z axis. It could be offset.  # ruff: ignore[line-contains-todo]
+    L: float = (  # ruff: ignore[non-lowercase-variable-in-function]
+        R + float(np.linalg.norm(pg0.det_pos[0, 0:2]))
+    )  # TODO: support cylindrical trajectories where the axis of the cylinder is not on the z axis. It could be offset.  # ruff: ignore[line-contains-todo]
+    for pg in pgs:
+        if len(pg.projs_list_shape) != 1:
+            msg = f"Input projection geometry has a non-flat shape: {pg.projs_list_shape}. This isn't supported by this script."
+            raise NotImplementedError(msg)
+        if not np.all(pg.nu == nu):
+            msg = "Inconsistent horizontal resolution of detector."
+            raise NotImplementedError(msg)
+        if not np.all(pg.nv == nv):
+            msg = "Inconsistent vertical resolution of detector."
+            raise NotImplementedError(msg)
+        pixwids = np.linalg.norm(pg.det_uvec, axis=1)
+        if not np.all(np.isclose(pixwids, pixwid)):
+            msg = "Inconsistent pixel widths of detector."
+            raise NotImplementedError(msg)
+        pixheis = np.linalg.norm(pg.det_vvec, axis=1)
+        if not np.all(np.isclose(pixheis, pixhei)):
+            msg = "Inconsistent pixel heights of detector."
+            raise NotImplementedError(msg)
+        Rs = np.linalg.norm(pg.source_pos[:, 0:2], axis=1)  # ruff: ignore[non-lowercase-variable-in-function]
+        if not np.all(np.isclose(Rs, R)):
+            msg = "Inconsistent source radius."
+            raise NotImplementedError(msg)
+        Ls = Rs + np.linalg.norm(pg.det_pos[:, 0:2], axis=1)  # ruff: ignore[non-lowercase-variable-in-function]
+        if not np.all(np.isclose(Ls, L)):
+            msg = "Inconsistent source-to-detector length."
+            raise NotImplementedError(msg)
 
     # Compute vartheta_v and friends
     _dethei = nv * pixhei  # ruff: ignore[used-dummy-variable]
@@ -518,8 +526,8 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
         L,
     )
 
-    zs_max = float(pg.source_pos[:, 2].max())
-    zs_min = float(pg.source_pos[:, 2].min())
+    zs_max = float(max(pg.source_pos[:, 2].max() for pg in pgs))
+    zs_min = float(min(pg.source_pos[:, 2].min() for pg in pgs))
     recon_support_radius: float = R * np.sin(np.arctan(pixwid * nu / 2 / L))
     cyl_mask_rad = cyl_mask_rad or recon_support_radius
     max_r_of_any_volpoint: float = min(
@@ -544,13 +552,45 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
     # _hdiff will be used to quickly prune projections that don't intersect the volume
     hdiff_: float = np.tan(vartheta_v_effective) * (R + max_r_of_any_volpoint)
 
+    # NOTE: currently I assume that all the input geometries are alike, with the same number of pixels
+    # etc. So, I just read data_mm_s[0]. This can be generalised in the future to support datasets with varying
+    # resolutions etc.
+    #
+    # By default, aim to use 1/16 of the VRAM to store a projection set
+    # There seems to be some signiicant overhead for projection chunks which favours
+    # larger chunk sizes.
+    if filt_chunk_size is None:
+        _, gpu_capacity_mb = lib.gpu_tools.get_gpu_mb_used_and_total()
+        target_mbs: float = vram_alloc * gpu_capacity_mb
+        mbs_per_projs: float = (
+            data_mm_s[0].itemsize * math.prod(data_mm_s[0].shape[1:]) / 1024**2
+        )
+        # The actual VRAM allocation is much, much larger than this chunk size.
+        # So, we'll insert a fudge factor. In the future, I should probably determine the VRAM
+        # usage of the FBPFilterer in a predictable manner.
+        fudge_factor: float = 10
+        filt_chunk_size_: int = max(
+            1,
+            min(
+                pg.num_projs,
+                math.floor(target_mbs / mbs_per_projs / fudge_factor),
+            ),
+        )
+    else:
+        filt_chunk_size_ = filt_chunk_size
+
+    if num_projs_per_chunk is None:
+        num_projs_per_chunk_: int = filt_chunk_size_
+    else:
+        num_projs_per_chunk_: int = num_projs_per_chunk
+
     # Set up the filtering object
     rng_proj_rots: np.random.Generator = np.random.default_rng(
         seed=seed_proj_rots
     )
     filt = cb.FBPFilterer(
         proj_2d_shape=(nu, nv),
-        projs_per_batch=filt_chunk_size,
+        projs_per_batch=filt_chunk_size_,
         L=L,
         physpixwid=pixwid,
         limit_zeta=limit_zeta,
@@ -565,14 +605,14 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
             # 1
             # / (8 * np.square(np.pi) * R)
             # * (R * 2 * np.pi / pg.num_projs)
-            1 / (4 * np.pi * R * pg.num_projs)
+            1 / (4 * np.pi * R * tot_num_projs)
         )
     else:
         final_multiplier = (
             # R  # cancel the factor of R in the physpixwid of the ramp kernel
             # / (32 * np.float_power(np.pi, 3) * np.float_power(R, 3))
             # * (R * 2 * np.pi * (zs_max - zs_min) / pg.num_projs)
-            (zs_max - zs_min) / (16 * np.square(np.pi) * R**2 * pg.num_projs)
+            (zs_max - zs_min) / (16 * np.square(np.pi) * R**2 * tot_num_projs)
         )
 
     def is_inrange(pg_sliced: cbfp.ProjGeom) -> bool:
@@ -585,15 +625,18 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
         )
 
     # Figure out ahead of time how many projections need to be considered.
-    # This is helpful progress bar / time estimates.
+    # This is helpful for progress bar / time estimates.
     tot_num_nonskipped_projs: int = 0
-    sl_start: int = 0
-    while sl_start < pg.num_projs:
-        sl = slice(sl_start, min(pg.num_projs, sl_start + num_projs_per_chunk))
-        pg_sl = pg.sliced(sl)
-        if is_inrange(pg_sl):
-            tot_num_nonskipped_projs += sl.stop - sl.start
-        sl_start += num_projs_per_chunk
+    for pg in pgs:
+        sl_start: int = 0
+        while sl_start < pg.num_projs:
+            sl = slice(
+                sl_start, min(pg.num_projs, sl_start + num_projs_per_chunk_)
+            )
+            pg_sl = pg.sliced(sl)
+            if is_inrange(pg_sl):
+                tot_num_nonskipped_projs += sl.stop - sl.start
+            sl_start += num_projs_per_chunk_
 
     def _gen() -> typing.Generator[  # ruff: ignore[complex-structure]
         tuple[slice[int, int, None], tuple[cbfp.ProjectionSet, ...] | None]
@@ -608,95 +651,110 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
                     endpoint=True,
                     num=num_rot_angs,
                 )
-        sl_start: int = 0
-        while sl_start < pg.num_projs:
-            sl = slice(
-                sl_start, min(pg.num_projs, sl_start + num_projs_per_chunk)
-            )
+        curr_pg_proj_offset: int = 0
+        for pg, data_mm in zip(pgs, data_mm_s):
+            sl_start: int = 0
+            while sl_start < pg.num_projs:
+                sl = slice(
+                    sl_start,
+                    min(pg.num_projs, sl_start + num_projs_per_chunk_),
+                )
 
-            # If projections are totally out of range of the volume, then skip
-            pg_sl = pg.sliced(sl)
-            if not is_inrange(pg_sl):
-                # Projections are totally out of range of the volume. Skip loading these projections.
-                # Increment the slice
-                sl_start += num_projs_per_chunk
-                filt.advance_rng(amount=sl.stop - sl.start)
-                continue
+                # If projections are totally out of range of the volume, then skip
+                pg_sl = pg.sliced(sl)
+                if not is_inrange(pg_sl):
+                    # Projections are totally out of range of the volume. Skip loading these projections.
+                    # Increment the slice
+                    sl_start += num_projs_per_chunk_
+                    filt.advance_rng(amount=sl.stop - sl.start)
+                    continue
 
-            # Create ProjectionSet with filtered data in buffer
-            if num_rot_angs is None:
-                with cp.cuda.Stream(non_blocking=False) as stream:
-                    filt_arrs, event_completed = filt.filter_bulk_axis1_concat(
-                        cp.array(data_mm[sl]),
-                        force_rotation_angle=None,
-                        block=True,
-                    )
-                    stream.wait_event(event_completed)
-                    assert not (fan_beam_mode or fdk_mode)
-                    mult = (
-                        2
-                        * filt.zeta
-                        / np.float_power(np.sin(filt.zeta / 2), 2)
-                    )
-                    for index in range(len(filt_arrs)):
-                        cp.multiply(
-                            filt_arrs[index], mult, out=filt_arrs[index]
-                        )
-                    pss = [
-                        cbfp.ProjectionSet(pg.sliced(sl), data=filt_arr)
-                        for filt_arr in filt_arrs
-                    ]
-                    stream.synchronize()  # a precaution, since the hotfix below is required
-            else:
-                # HOTFIX
-                # The stream is marked as "non_blocking=False", and yet
-                # it seems to not block. I need to insert all these synchronization
-                # statements, otherwise it doesn't work. Weird.
-                # To test this, try running the script with --num-rot-angs 100
-                with cp.cuda.Stream(non_blocking=False) as stream:
-                    pss = [
-                        cbfp.ProjectionSet(pg.sliced(sl), data=None)
-                        for _ in range(2 if two_sided else 1)
-                    ]
-                    stream.synchronize()
-                    for ps in pss:
-                        ps.create_buffer(dtype=cp.float32)
-                        assert ps.data is not None  # useful for type-checking
-                        ps.data.fill(0)
-                        stream.synchronize()
-                    for ang in angs:
+                # Create ProjectionSet with filtered data in buffer
+                if num_rot_angs is None:
+                    with cp.cuda.Stream(non_blocking=False) as stream:
                         filt_arrs, event_completed = (
                             filt.filter_bulk_axis1_concat(
                                 cp.array(data_mm[sl]),
-                                force_rotation_angle=ang,
+                                force_rotation_angle=None,
                                 block=True,
                             )
                         )
                         stream.wait_event(event_completed)
-                        for index in range(len(filt_arrs)):
-                            cp.add(
-                                filt_arrs[index],
-                                pss[index].data,
-                                out=pss[index].data,
-                            )
-                        stream.synchronize()
-                    if not (fan_beam_mode or fdk_mode):
+                        assert not (fan_beam_mode or fdk_mode)
                         mult = (
                             2
                             * filt.zeta
                             / np.float_power(np.sin(filt.zeta / 2), 2)
-                            / len(angs)
                         )
-                        stream.synchronize()
                         for index in range(len(filt_arrs)):
                             cp.multiply(
-                                pss[index].data, mult, out=pss[index].data
+                                filt_arrs[index], mult, out=filt_arrs[index]
+                            )
+                        pss = [
+                            cbfp.ProjectionSet(pg.sliced(sl), data=filt_arr)
+                            for filt_arr in filt_arrs
+                        ]
+                        stream.synchronize()  # a precaution, since the hotfix below is required
+                else:
+                    # HOTFIX
+                    # The stream is marked as "non_blocking=False", and yet
+                    # it seems to not block. I need to insert all these synchronization
+                    # statements, otherwise it doesn't work. Weird.
+                    # To test this, try running the script with --num-rot-angs 100
+                    with cp.cuda.Stream(non_blocking=False) as stream:
+                        pss = [
+                            cbfp.ProjectionSet(pg.sliced(sl), data=None)
+                            for _ in range(2 if two_sided else 1)
+                        ]
+                        stream.synchronize()
+                        for ps in pss:
+                            ps.create_buffer(dtype=cp.float32)
+                            assert (
+                                ps.data is not None
+                            )  # useful for type-checking
+                            ps.data.fill(0)
+                            stream.synchronize()
+                        for ang in angs:
+                            filt_arrs, event_completed = (
+                                filt.filter_bulk_axis1_concat(
+                                    cp.array(data_mm[sl]),
+                                    force_rotation_angle=ang,
+                                    block=True,
+                                )
+                            )
+                            stream.wait_event(event_completed)
+                            for index in range(len(filt_arrs)):
+                                cp.add(
+                                    filt_arrs[index],
+                                    pss[index].data,
+                                    out=pss[index].data,
+                                )
+                            stream.synchronize()
+                        if not (fan_beam_mode or fdk_mode):
+                            mult = (
+                                2
+                                * filt.zeta
+                                / np.float_power(np.sin(filt.zeta / 2), 2)
+                                / len(angs)
                             )
                             stream.synchronize()
-            # Yield
-            yield sl, tuple(pss)
-            # Increment the slice
-            sl_start += num_projs_per_chunk
+                            for index in range(len(filt_arrs)):
+                                cp.multiply(
+                                    pss[index].data, mult, out=pss[index].data
+                                )
+                                stream.synchronize()
+                # Yield
+                # yield sl, tuple(pss)
+                yield (
+                    slice(
+                        sl.start + curr_pg_proj_offset,
+                        sl.stop + curr_pg_proj_offset,
+                    ),
+                    tuple(pss),
+                )
+                # Increment the slice
+                sl_start += num_projs_per_chunk_
+        curr_pg_proj_offset += pg.num_projs
 
     return (
         pg,
@@ -784,7 +842,19 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
     ######## Prepare the input data for the FBP recon ########
     ##########################################################
     vol_dtype = np.float32
-    pg_raw: cbfp.ProjGeom = cbfp.ProjGeom.load(args.geom)
+    geom_singleton: bool = args.geom.is_file()
+    pgs_raw: list[cbfp.ProjGeom] = [
+        cbfp.ProjGeom.load(geompath)
+        for geompath in (
+            [args.geom] if geom_singleton else sorted(args.geom.iterdir())
+        )
+    ]
+    projs_paths: list[pathlib.Path] = [
+        pp
+        for pp in (
+            [args.projs] if geom_singleton else sorted(args.projs.iterdir())
+        )
+    ]
 
     # Resolve the seed. We need to do this because a seed value of 'None' will cause
     # a different seed to be used each time we generate projections.
@@ -826,8 +896,8 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
         zs_min,
         zs_max,
     ) = get_filtered_projectionset_generator(
-        projdata_path=args.projs,
-        pg=pg_raw,
+        projdata_paths=projs_paths,
+        pgs=pgs_raw,
         fan_beam_mode=args.fan_beam,
         fdk_mode=args.fdk_geom,
         num_rot_angs=args.num_rot_angs,
@@ -1095,8 +1165,8 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
                 zs_min,
                 zs_max,
             ) = get_filtered_projectionset_generator(
-                projdata_path=args.projs,
-                pg=pg_raw,
+                projdata_paths=projs_paths,
+                pgs=pgs_raw,
                 fan_beam_mode=args.fan_beam,
                 fdk_mode=args.fdk_geom,
                 num_rot_angs=args.num_rot_angs,
