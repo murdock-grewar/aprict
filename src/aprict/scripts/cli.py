@@ -21,6 +21,7 @@ from ..lib import click_tools
 from ..version import version
 from .convert_npy_to_omezarr import main as main_convert_npy_to_omez
 from .convert_omezarr_to_npy import main as main_convert_omez_to_npy
+from .convert_partition_projgeom import main as main_convert_pg_partition
 from .make_geometry_cone_cyl import main as main_make_geom_cone_cyl
 from .make_geometry_fan_circ import main as main_make_geom_fan_circ
 from .neuroglance import main as main_neuroglance
@@ -79,6 +80,7 @@ def convert() -> None:  # ruff: ignore[undocumented-public-function]
 main.add_command(convert)
 convert.add_command(cmd=main_convert_npy_to_omez, name="npy_to_omez")
 convert.add_command(cmd=main_convert_omez_to_npy, name="omez_to_npy")
+convert.add_command(cmd=main_convert_pg_partition, name="part-pg")
 
 
 @ce.group(
