@@ -430,6 +430,26 @@ class ProjGeom:  # ruff: ignore[eq-without-hash]
             nv=f(self.nv),
         )
 
+    def partitioned(self, partition_size: int) -> list[ProjGeom]:
+        """Return a list of ProjGeom objects that split up the original ProjGeom."""
+        if type(partition_size) is not int or partition_size <= 0:
+            msg = "'partition_size' should be a positive integer."
+            raise ValueError(msg)
+
+        # Handle edge cases
+        if self.num_projs == 0:
+            return [self.sliced(slice(None, None))]
+
+        # Loop through and partition
+        pgs: list[ProjGeom] = []
+        sl_start: int = 0
+        sl_stop: int = partition_size
+        while sl_start < self.num_projs:
+            pgs.append(self.sliced(slice(sl_start, sl_stop)))
+            sl_start += partition_size
+            sl_stop += partition_size
+        return pgs
+
     def flipped(self, *, flip_x: bool, flip_y: bool, flip_z: bool) -> ProjGeom:
         """Return a new ProjGeom which is flipped along one or more axes."""
         # Assumes a regularised form of this object, for correct array broadcasting
