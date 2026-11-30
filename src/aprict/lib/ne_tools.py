@@ -21,6 +21,7 @@ import logging  # ruff: ignore[typing-only-standard-library-import]
 import math
 import os
 import pathlib  # ruff: ignore[typing-only-standard-library-import]
+import typing
 
 import numexpr as ne
 import numpy as np
@@ -35,6 +36,51 @@ def fastcopy(
 ) -> None:
     """Copy data from `src` to `dst`."""
     ne.evaluate("src", out=dst, casting="same_kind", local_dict={"src": src})
+
+
+def fastcopy_arr_yieldprogress(
+    *,
+    dst: np.ndarray | np.memmap,
+    src: np.ndarray | np.memmap,
+    GiB_per_step: float = 1,  # ruff: ignore[invalid-argument-name]
+) -> typing.Generator[int]:  # generator of number of bytes completed
+    """Copy data from `src` to `dst`, yielding the number of bytes completed at each step."""
+    bytes_completed: int = 0
+    bytes_per_layer = math.prod(src.shape[1:]) * src.itemsize
+    layers_per_step = max(
+        1, math.floor(GiB_per_step * 1024**3 / bytes_per_layer)
+    )
+    numlayers: int = src.shape[0]
+    dst_view = None
+    yield bytes_completed
+    sl = slice(0, layers_per_step)
+    while sl.start < numlayers:
+        dst_view_prev = dst_view
+        src_view: np.memmap = src[
+            sl, ...
+        ]  # ty bugged. It is np.memmap. # ty: ignore[invalid-assignment]
+        dst_view: np.memmap = dst[
+            sl, ...
+        ]  # ty bugged. It is np.memmap. # ty: ignore[invalid-assignment]
+        ne.evaluate(
+            "src_view",
+            out=dst_view,
+            casting="same_kind",
+            local_dict={"src_view": src_view},
+        )
+        sl = slice(
+            sl.start + layers_per_step,
+            min(sl.stop + layers_per_step, numlayers),
+        )
+        if dst_view_prev is not None:
+            dst_view_prev.flush()  # ensure the copying of the last job is actually done before yielding
+            yield bytes_completed  # yield PREVIOUS number of bytes completed
+        bytes_completed += src_view.size * src_view.itemsize
+    if (
+        dst_view is not None
+    ):  # it should never be None... but could be if there are no slices to do.
+        dst_view.flush()
+    yield bytes_completed
 
 
 def set_array_to_constant(

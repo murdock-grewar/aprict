@@ -1,11 +1,13 @@
-aprict                          CLI entry point to aprict version 0.1.6.dev11
+aprict                          CLI entry point to aprict version 0.1.6.dev12
 ├── convert                     Conversion between data formats.
 │   ├── help [COMMAND_PATH]...  Show help for a command.
 │   ├── npy_to_omez             Convert a numpy array on disk to an OME-Zarr-
 │   │                           compliant .zarr directory.
 │   ├── omez_to_npy             Convert an OME-Zarr-compliant directory on disk
 │   │                           to a numpy array.
-│   └── part-pg                 Partition a ProjGeom .json file into a series
+│   ├── part-pg                 Partition a ProjGeom .json file into a series
+│   │                           of ProjGeom .json files in a new directory.
+│   └── part-projs              Partition a ProjGeom .json file into a series
 │                               of ProjGeom .json files in a new directory.
 ├── help [COMMAND_PATH]...      Show help for a command.
 ├── make-geom                   Make a geometry object.
