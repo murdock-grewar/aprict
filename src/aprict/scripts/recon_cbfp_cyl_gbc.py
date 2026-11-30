@@ -443,12 +443,15 @@ def get_projectionset_generator(  # ruff: ignore[complex-structure]
                 ]  # Note: a contiguous slice is still a memmap object. ty is bugged.  # ty:ignore[invalid-argument-type]
             )
         index_current += pg.num_projs
+    # Autorange after slicing
+    zs_max = float(max(pg.source_pos[:, 2].max() for pg in pgs))
+    zs_min = float(min(pg.source_pos[:, 2].min() for pg in pgs))
     if autorange_z:
         pgs = [
             pg.translated(
                 x=0,
                 y=0,
-                z=-(pg.source_pos[:, 2].max() + pg.source_pos[:, 2].min()) / 2,
+                z=-(zs_min + zs_max) / 2,
             )
             for pg in pgs
         ]
@@ -513,8 +516,6 @@ def get_projectionset_generator(  # ruff: ignore[complex-structure]
         L,
     )
 
-    zs_max = float(max(pg.source_pos[:, 2].max() for pg in pgs))
-    zs_min = float(min(pg.source_pos[:, 2].min() for pg in pgs))
     recon_support_radius: float = R * np.sin(np.arctan(pixwid * nu / 2 / L))
     recon_support_height: float = max(
         0,
