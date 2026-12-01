@@ -1,4 +1,4 @@
-aprict                          CLI entry point to aprict version 0.1.8.dev1
+aprict                          CLI entry point to aprict version 0.1.8.dev2
 ├── convert                     Conversion between data formats.
 │   ├── help [COMMAND_PATH]...  Show help for a command.
 │   ├── npy_to_omez             Convert a numpy array on disk to an OME-Zarr-
@@ -16,6 +16,8 @@ aprict                          CLI entry point to aprict version 0.1.8.dev1
 │   ├── fan-circ                Produce a ProjGeom object for a circular fan-
 │   │                           beam scan, and save it as a .json file.
 │   └── help [COMMAND_PATH]...  Show help for a command.
+├── phantom-raster              Rasterize a FORBILD phantom. (The raster must
+│                               fit in VRAM.)
 ├── project                     Generate projection data.
 │   ├── cbfp                    Compute flat-panel projection data.
 │   └── help [COMMAND_PATH]...  Show help for a command.

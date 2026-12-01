@@ -8,7 +8,7 @@ Key:
 
 TODO for 0.2.0:
  - [x] Find a way to reorder volume memory as F-contiguous, to speed up transfers from GPU when slicing along Z direction
- - [ ] consider removing --ssx, --ssy, --ssz options from GBC script
+ - [w] consider removing --ssx, --ssy, --ssz options from GBC script
  - [ ] optimize projection GPU work
    - [ ] investigate block=False in projection script
    - [ ] investigate cause of bugs when asynchronicity is enabled. A reproducible example will have to be found. Suspects:
@@ -18,3 +18,4 @@ TODO for 0.2.0:
  - [ ] In the GBC and FBP scripts, prune the volume chunks to only the required region to be in range of the projections.
  - [ ] Add PDF images of geometry encoding and/or special geometries in the docs.
  - [ ] Find a way to anticipate memory usage of GBC filtration, and check for sufficient memory before launching. (Maybe a log warning? Or actually abort if insufficient? Maybe add an override flag?) Suggest to the user that they add a swap partition, if necessary.
+ - [ ] Chunk the rasterization of FORBILD phantoms, so that it doesn't take forever to consider every object in every raster region. 

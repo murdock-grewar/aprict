@@ -25,6 +25,7 @@ from .convert_partition_projgeom import main as main_convert_pg_partition
 from .convert_partition_projs import main as main_convert_projs_partition
 from .make_geometry_cone_cyl import main as main_make_geom_cone_cyl
 from .make_geometry_fan_circ import main as main_make_geom_fan_circ
+from .make_gt_sampling import main as main_make_gt_sampling
 from .neuroglance import main as main_neuroglance
 from .project_cbfp import main as main_project_cbfp
 from .recon_cbfp_cyl_fbp import Alg as fbp_Alg
@@ -51,6 +52,9 @@ _cs = {
 # @ce.man_option()  # add --man option from click_extra
 def main() -> None:  # ruff: ignore[undocumented-public-function]
     pass
+
+
+main.add_command(cmd=main_make_gt_sampling, name="phantom-raster")
 
 
 @ce.group(

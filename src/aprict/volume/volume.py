@@ -406,6 +406,8 @@ class FBVolume:
         block: bool = True,
     ) -> cp.ndarray[tuple[int, int, int], np.dtype[np.float32]]:
         """Return a raster float32 cupy array by point-sampling. Supports supersampling for an anti-aliased raster."""
+        # TODO: chunk the rasterization, so that it doesn't take forever  # ruff: ignore[line-contains-todo]
+        # considering every object in every raster region!!
         return sample_FORBILD.sample_FORBILD(
             self.shapes,
             xs,
