@@ -30,6 +30,8 @@ import numexpr as ne
 import numpy as np
 import rich.console
 
+from ._shared import PlotMode
+
 # Try to load some modules
 try:
     from .. import liveplot  # ruff: ignore[unused-import]
@@ -54,12 +56,6 @@ _mod_avail_imview = imview._pyqtgraph_installed  # ruff: ignore[private-member-a
 
 class Alg(enum.Enum):  # ruff: ignore[undocumented-public-class]
     GREWAR = 1
-
-
-class PlotMode(enum.Enum):  # ruff: ignore[undocumented-public-class]
-    NONE = 1
-    PYQTGRAPH = 2
-    NEUROGLANCER = 3
 
 
 _progdesc = "Perform an FBP reconstruction from cylindrical flat-panel cone-beam transmission data."
