@@ -1,6 +1,6 @@
 [build-system]
-requires = ['setuptools']
-build-backend = 'setuptools.build_meta'
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
 [project]
 name = "aprict"
@@ -43,11 +43,32 @@ dependencies = [
     "tqdm>=4.68.3",
     "zarr>=3.4.2",
 ]
-dynamic = ['scripts', 'version']
+dynamic = ['version']
+
+[project.scripts]
+aprict = "aprict.scripts.cli:main"
 
 [project.urls]
 Documentation = "https://docs.aprict.au/"
 Repository = "https://github.com/murdock-grewar/aprict/"
+
+[tool.hatch.version]
+path = "src/aprict/version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aprict"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"completions/aprict" = "share/bash-completion/completions/aprict"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "src/aprict",
+    "completions",
+    "README.md",
+    "LICENSE*.txt",
+]
+exclude = [".gitignore", "**/.gitignore"]
 
 [project.optional-dependencies]
 gui = [
