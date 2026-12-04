@@ -78,7 +78,7 @@ class ProgressBar:
 
     def __enter__(self) -> ProgressBar:  # ruff: ignore[undocumented-magic-method]
         if self._enable:
-            self._cm.__enter__()  # ty:ignore[unresolved-attribute]
+            self._cm.__enter__()  # ty:ignore[missing-attribute]
             self.update_to(0)
         return self
 
@@ -97,4 +97,4 @@ class ProgressBar:
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:  # ruff: ignore[missing-type-function-argument, undocumented-magic-method]
         if self._enable:
             self._pbar.close()
-            self._cm.__exit__(exc_type, exc_val, exc_tb)  # ty:ignore[unresolved-attribute]
+            self._cm.__exit__(exc_type, exc_val, exc_tb)  # ty:ignore[missing-attribute]

@@ -235,7 +235,8 @@ class TestCB_BACKPROJ_randomnoise:
 
         # Copy the data out of the texture
         if self.usevoltex:
-            self.vtex.copy_to(self.vol)  # ty:ignore[unresolved-attribute]
+            assert self.vtex is not None
+            self.vtex.copy_to(self.vol)
         # Plot, if desired
         # imview.plot_volume(self.vol, title=test_id)
         # Clean up the used memory. This indeed seems to be necessary, as pytest doesn't do it automatically for some reason

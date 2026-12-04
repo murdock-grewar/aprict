@@ -42,7 +42,7 @@ from ..lib.texture_tools import operations as tops
 
 _ShapeType = tuple[int, int, int]
 _DType_base = np.float16 | np.float32 | np.float64
-_DType = np.dtype[np.float16] | np.dtype[np.float32] | np.dtype[np.float64]
+_DType = np.dtype[np.float16 | np.float32 | np.float64]
 
 
 # TODO fix up the typing of the shape and dtype once astral-sh implements the relevant features into ty  # ruff: ignore[line-contains-todo]
@@ -451,7 +451,7 @@ class FBVolume:
     ) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
         """Bounding box, like ((minx,miny,minz),(maxx,maxy,maxz))."""
         bbox = self.get_bbox()
-        return (tuple(bbox[0].tolist()), tuple(bbox[1].tolist()))  # ty: ignore[invalid-return-type]
+        return (tuple(bbox[0].tolist()), tuple(bbox[1].tolist()))  # ty: ignore[invalid-explicit-return]
 
     def prune_to_bbox(
         self,

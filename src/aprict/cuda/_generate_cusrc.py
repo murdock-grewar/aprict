@@ -48,7 +48,7 @@ def import_module_rel_name(module_rel_name: str, anchor, is_pkg: bool = True):  
     module = importlib.util.module_from_spec(spec)  # ty:ignore[invalid-argument-type]
     sys.modules[module_name] = module
     try:
-        spec.loader.exec_module(module)  # ty:ignore[unresolved-attribute]
+        spec.loader.exec_module(module)  # ty: ignore[missing-union-attribute]
     except ModuleNotFoundError as e:
         msg = f"There was an error loading the file at '{file_path}'."
         raise RuntimeError(msg) from e

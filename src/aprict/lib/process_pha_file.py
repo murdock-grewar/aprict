@@ -350,7 +350,8 @@ def _objs_to_shape(objs):  # ruff: ignore[missing-type-function-argument, missin
                     if k[0] == "r":
                         # This is clipping plane specification
                         match = re_float3.search(" " + k)
-                        _, x, y, z = match.groups()  # ty:ignore[unresolved-attribute]
+                        assert match is not None
+                        _, x, y, z = match.groups()
                         axis_np = np.array(
                             [_math_eval(expr) for expr in [x, y, z]],
                             dtype=np.float32,

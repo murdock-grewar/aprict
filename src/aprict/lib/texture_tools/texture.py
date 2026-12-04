@@ -204,10 +204,14 @@ class Texture:
             cp.ndarray,
         ):
             arr = arraylike_or_dtypeshapetuple
-            dtype, shape = cp.dtype(arr.dtype), arr.shape  # ty:ignore[unresolved-attribute]
+            dtype, shape = cp.dtype(arr.dtype), arr.shape  # ty: ignore[missing-union-attribute]
             c_contig, f_contig = (
-                arr.flags["C_CONTIGUOUS"],  # ty: ignore[unresolved-attribute]  # ty seems to be bugged here
-                arr.flags["F_CONTIGUOUS"],  # ty: ignore[unresolved-attribute]  # ty seems to be bugged here
+                arr.flags[  # ty: ignore[missing-union-attribute]
+                    "C_CONTIGUOUS"
+                ],  # ty seems to be bugged here
+                arr.flags[  # ty: ignore[missing-union-attribute]
+                    "F_CONTIGUOUS"
+                ],  # ty seems to be bugged here
             )
             if not (c_contig or f_contig):
                 msg = "Input array is neither C-contiguous nor F-contiguous. Please pass an input array that is one or the other."
@@ -349,7 +353,9 @@ class Texture:
             else:
                 # Flip the axis order of the array to make it C-contiguous, then copy into the CUDAArray.
                 cuda_arr.copy_from(
-                    arr.transpose(tuple(reversed(range(arr.ndim))))  # ty: ignore[unresolved-attribute]  # ty seems to be bugged here
+                    arr.transpose(  # ty: ignore[missing-union-attribute]
+                        tuple(reversed(range(arr.ndim)))  # ty: ignore[missing-union-attribute]
+                    )  # ty seems to be bugged here
                 )
         elif type(arraylike_or_dtypeshapetuple) is tuple:
             pass

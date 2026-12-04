@@ -94,4 +94,4 @@ def overall_bbox(
     b["xyz_max"]["x"] = np.max(bboxes[:]["xyz_max"]["x"], axis=0)
     b["xyz_max"]["y"] = np.max(bboxes[:]["xyz_max"]["y"], axis=0)
     b["xyz_max"]["z"] = np.max(bboxes[:]["xyz_max"]["z"], axis=0)
-    return b  # ty:ignore[invalid-return-type]
+    return b  # ty:ignore[invalid-explicit-return]

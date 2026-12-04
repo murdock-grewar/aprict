@@ -323,7 +323,7 @@ def lds_cyl_dynamic_batched_gen(
     if yield_whole_batches:
         generator = map(list, itertools.batched(generator, num_per_batch))
 
-    return generator  # ty:ignore[invalid-return-type]
+    return generator  # ty:ignore[invalid-explicit-return]
 
 
 # @article{leopardi2006partition,

@@ -36,7 +36,7 @@
       <a href="/" style="text-decoration: none; color: inherit;">
         <img src=/img/logo_pic.svg height="45" class="logo" alt="project logo"/>
         <span style="font-size: 24px; font-weight: 600; vertical-align: middle; text-align: center;">aprict</span>
-        <span style="font-size: 24px; font-weight: 200; vertical-align: middle; text-align: center;">v0.1.8.dev8</span>
+        <span style="font-size: 24px; font-weight: 200; vertical-align: middle; text-align: center;">v0.1.8.dev9</span>
       </a>
   </span>
 
@@ -491,7 +491,7 @@
 </span><span id="L-323"><a href="#L-323"><span class="linenos">323</span></a>    <span class="k">if</span> <span class="n">yield_whole_batches</span><span class="p">:</span>
 </span><span id="L-324"><a href="#L-324"><span class="linenos">324</span></a>        <span class="n">generator</span> <span class="o">=</span> <span class="nb">map</span><span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="n">itertools</span><span class="o">.</span><span class="n">batched</span><span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="n">num_per_batch</span><span class="p">))</span>
 </span><span id="L-325"><a href="#L-325"><span class="linenos">325</span></a>
-</span><span id="L-326"><a href="#L-326"><span class="linenos">326</span></a>    <span class="k">return</span> <span class="n">generator</span>  <span class="c1"># ty:ignore[invalid-return-type]</span>
+</span><span id="L-326"><a href="#L-326"><span class="linenos">326</span></a>    <span class="k">return</span> <span class="n">generator</span>  <span class="c1"># ty:ignore[invalid-explicit-return]</span>
 </span><span id="L-327"><a href="#L-327"><span class="linenos">327</span></a>
 </span><span id="L-328"><a href="#L-328"><span class="linenos">328</span></a>
 </span><span id="L-329"><a href="#L-329"><span class="linenos">329</span></a><span class="c1"># @article{leopardi2006partition,</span>
@@ -1058,7 +1058,7 @@ p2 = next(g) # p2 = (z2, phi2)</p>
 </span><span id="lds_cyl_dynamic_batched_gen-324"><a href="#lds_cyl_dynamic_batched_gen-324"><span class="linenos">324</span></a>    <span class="k">if</span> <span class="n">yield_whole_batches</span><span class="p">:</span>
 </span><span id="lds_cyl_dynamic_batched_gen-325"><a href="#lds_cyl_dynamic_batched_gen-325"><span class="linenos">325</span></a>        <span class="n">generator</span> <span class="o">=</span> <span class="nb">map</span><span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="n">itertools</span><span class="o">.</span><span class="n">batched</span><span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="n">num_per_batch</span><span class="p">))</span>
 </span><span id="lds_cyl_dynamic_batched_gen-326"><a href="#lds_cyl_dynamic_batched_gen-326"><span class="linenos">326</span></a>
-</span><span id="lds_cyl_dynamic_batched_gen-327"><a href="#lds_cyl_dynamic_batched_gen-327"><span class="linenos">327</span></a>    <span class="k">return</span> <span class="n">generator</span>  <span class="c1"># ty:ignore[invalid-return-type]</span>
+</span><span id="lds_cyl_dynamic_batched_gen-327"><a href="#lds_cyl_dynamic_batched_gen-327"><span class="linenos">327</span></a>    <span class="k">return</span> <span class="n">generator</span>  <span class="c1"># ty:ignore[invalid-explicit-return]</span>
 </span></pre></div>
 
 

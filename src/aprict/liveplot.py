@@ -91,7 +91,7 @@ class QLivePlot(QWidget):
             case _:
                 pass
 
-    def update(self, arr: np.ndarray):  # ty:ignore[invalid-method-override]
+    def update(self, arr: np.ndarray):  # ty:ignore[incompatible-method-override]
         self.imv.setImage(
             np.flip(arr, axis=1),
             autoRange=False,  # Pan and zoom
@@ -149,9 +149,9 @@ class QLivePlotWorker(QThread):
     ) -> pyqtSignal:
         match instruction:
             case QLivePlotInstruction.WIN_SET_VISIBLE:
-                return self.signal_qliveplotwin_do_action  # ty:ignore[invalid-return-type]
+                return self.signal_qliveplotwin_do_action  # ty:ignore[invalid-explicit-return]
             case _:
-                return self.signal_qliveplot_do_action  # ty:ignore[invalid-return-type]
+                return self.signal_qliveplot_do_action  # ty:ignore[invalid-explicit-return]
 
     def run(self):
         while self.qliveplot:  # Loop while qliveplot object is not None?
@@ -159,7 +159,7 @@ class QLivePlotWorker(QThread):
             data: typing.Any
             instruction, data = self.conn_input.recv()
             sig = self.triage_instruction(instruction)
-            sig.emit(instruction, data)  # ty:ignore[unresolved-attribute]
+            sig.emit(instruction, data)  # ty:ignore[missing-attribute]
 
 
 def make_dedicated_live_plot_window(

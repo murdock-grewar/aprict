@@ -158,7 +158,8 @@ def save_2d_arr(
         raise ValueError(msg)
 
     if type(imarr) is cp.ndarray:
-        imarr_np = imarr.get()  # ty: ignore[unresolved-attribute]
+        assert type(imarr) is cp.ndarray
+        imarr_np = imarr.get()  # ty: ignore[missing-union-attribute]
     else:
         # This could be a non-contiguous 2D view into a big (memory-mapped) array, so use numexpr to copy the contents quickly.
         assert type(imarr) is np.ndarray or type(imarr) is np.memmap
@@ -176,4 +177,4 @@ def save_2d_arr(
     imageio.v3.imwrite(
         path, volslice, mode="L"
     )  # , cmin=pmin, cmax=pmax, mode='L')
-    return imarr_np  # ty: ignore[invalid-return-type]
+    return imarr_np  # ty: ignore[invalid-explicit-return]

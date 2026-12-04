@@ -572,7 +572,7 @@ class FBPFilterer:
             expanded_proj_2d_shape[1] - proj_2d_shape[1]
         ) % 2
 
-        return tuple(expanded_proj_2d_shape)  # ty:ignore[invalid-return-type]
+        return tuple(expanded_proj_2d_shape)  # ty:ignore[invalid-explicit-return]
 
     def filter_bulk_axis1_stream(  # ruff: ignore[complex-structure]
         self,

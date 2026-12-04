@@ -27,12 +27,12 @@ import cupy as cp
 import numpy as np
 import numpy.typing as npt
 from cuda.core import (  # ruff: ignore[unused-import]
-    Device,  # ty: ignore[unresolved-import]
-    LaunchConfig,  # ty: ignore[unresolved-import]
-    ObjectCode,  # ty: ignore[unresolved-import]
-    Program,  # ty: ignore[unresolved-import]
-    ProgramOptions,  # ty: ignore[unresolved-import]
-    launch,  # ty: ignore[unresolved-import]
+    Device,  # ty: ignore[missing-module-member]
+    LaunchConfig,  # ty: ignore[missing-module-member]
+    ObjectCode,  # ty: ignore[missing-module-member]
+    Program,  # ty: ignore[missing-module-member]
+    ProgramOptions,  # ty: ignore[missing-module-member]
+    launch,  # ty: ignore[missing-module-member]
 )
 
 from . import dtype_cacher, ptx_cacher
@@ -312,7 +312,9 @@ extern "C" __global__ void get_struct_layout_{struct_name}(
         )  # Create copy
 
         cls.dependent_structs = [  # ty:ignore[invalid-assignment]
-            k if KernelStruct._issubclass(k) else k.member_dtype  # ty:ignore[unresolved-attribute] # ty is wrong here
+            k
+            if KernelStruct._issubclass(k)
+            else k.member_dtype  # ty is wrong here  # ty: ignore[missing-union-attribute]
             for k in dtypes
             if (
                 KernelStruct._issubclass(k)

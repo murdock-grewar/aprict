@@ -988,12 +988,12 @@ class ConfigProject:
     @property
     def contents(self) -> np.dtype[structs.config_cb_project]:  # ty:ignore[invalid-type-arguments]
         """The configuration object underlying this object, when applied to `Volume`."""
-        return self._contents.copy()  # ty:ignore[unresolved-attribute]
+        return self._contents.copy()  # ty:ignore[missing-attribute]
 
     @property
     def contents_fb(self) -> np.dtype[structs.config_cb_project_FORBILD]:  # ty:ignore[invalid-type-arguments]
         """The configuration object underlying this object, when applied to `FBVolume`."""
-        return self._contents_fb.copy()  # ty:ignore[unresolved-attribute]
+        return self._contents_fb.copy()  # ty:ignore[missing-attribute]
 
     def __init__(
         self,
@@ -1031,7 +1031,7 @@ class ConfigBackproject:
     @property
     def contents(self) -> np.dtype[structs.config_cb_backproject]:  # ty:ignore[invalid-type-arguments]
         """The configuration object underlying this object."""
-        return self._contents.copy()  # ty:ignore[unresolved-attribute]
+        return self._contents.copy()  # ty:ignore[missing-attribute]
 
     def __init__(
         self,

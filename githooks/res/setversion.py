@@ -20,7 +20,7 @@ with open(filepath) as f:
 numlines = list(map(list, enumerate(lines)))
 
 # Find candidate lines which might declare the version number.
-candidate_lines = [numline for numline in numlines if numline[1].startswith('version')]  # ty: ignore[unresolved-attribute]
+candidate_lines = [numline for numline in numlines if numline[1].startswith('version')]  # ty: ignore[missing-union-attribute]
 
 # If there isn't exactly one (1) candidate found, then abort.
 num_cands = len(candidate_lines)
