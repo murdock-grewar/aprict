@@ -27,11 +27,7 @@ import rich.console
 
 from .. import FBVolume, Volume, logtools
 from ..lib import click_tools, import_tools
-from ._shared import (
-    PhantomPreset,
-    PlotMode,
-    ph_preset_to_phantom,
-)
+from . import shared
 
 # Try to load some modules
 try:
@@ -114,7 +110,7 @@ def _preprocess_phantom(v: FBVolume, args: types.SimpleNamespace) -> FBVolume:
     ),
     ce.option(
         "--phantom-preset",
-        type=click.Choice(PhantomPreset),
+        type=click.Choice(shared.PhantomPreset),
         help="Choose from among a set of preset phantoms.",
     ),
     constraint=cloup.constraints.RequireExactly(1),
@@ -223,8 +219,8 @@ def _preprocess_phantom(v: FBVolume, args: types.SimpleNamespace) -> FBVolume:
     ),
     ce.option(
         "--plot-mode",
-        type=click.Choice(PlotMode),
-        default=PlotMode.NONE,
+        type=click.Choice(shared.PlotMode),
+        default=shared.PlotMode.NONE,
         help="How to plot.",
     ),
     ce.option(
@@ -247,7 +243,7 @@ def validate_args(args: types.SimpleNamespace) -> None:
         msg = f"Output path '{args.output!s}' already exists."
         raise ce.UsageError(msg)
 
-    if not args.output and args.plot_mode is PlotMode.NONE:
+    if not args.output and args.plot_mode is shared.PlotMode.NONE:
         msg = "No output directory specified and no plotting option chosen. There is no point running the recon."
         raise ce.UsageError(msg)
 
@@ -255,11 +251,14 @@ def validate_args(args: types.SimpleNamespace) -> None:
         msg = "--ss must be a positive integer."
         raise ce.UsageError(msg)
 
-    if args.plot_mode is PlotMode.PYQTGRAPH and not _mod_avail_imview:
+    if args.plot_mode is shared.PlotMode.PYQTGRAPH and not _mod_avail_imview:
         msg = "Cannot use --plot-mode PYQTGRAPH because the relevant modules are not installed."
         raise ce.UsageError(msg)
 
-    if args.plot_mode is PlotMode.NEUROGLANCER and not _mod_avail_neuroglancer:
+    if (
+        args.plot_mode is shared.PlotMode.NEUROGLANCER
+        and not _mod_avail_neuroglancer
+    ):
         msg = "Cannot use --plot-mode NEUROGLANCER because the relevant modules are not installed."
         raise ce.UsageError(msg)
 
@@ -303,7 +302,9 @@ def main_from_args(args: types.SimpleNamespace) -> None:
     msg = "Loading the phantom..."
     logger.info(msg)
     if args.phantom_preset is not None:
-        v = ph_preset_to_phantom(args.phantom_preset, seed=args.seed_vol)
+        v = shared.ph_preset_to_phantom(
+            args.phantom_preset, seed=args.seed_vol
+        )
     else:
         v = FBVolume.load(args.phantom)
     msg = "Transforming the phantom..."
@@ -401,9 +402,9 @@ def main_from_args(args: types.SimpleNamespace) -> None:
     ################### Interactive plot #####################
     ##########################################################
     match args.plot_mode:
-        case PlotMode.NONE:
+        case shared.PlotMode.NONE:
             pass
-        case PlotMode.PYQTGRAPH:
+        case shared.PlotMode.PYQTGRAPH:
             msg = "Displaying plot..."
             logger.info(msg)
             with rich_console.status(msg, spinner="dots10"):
@@ -419,7 +420,7 @@ def main_from_args(args: types.SimpleNamespace) -> None:
                     plotmin=args.plotmin,
                     plotmax=args.plotmax,
                 )
-        case PlotMode.NEUROGLANCER:
+        case shared.PlotMode.NEUROGLANCER:
             msg = "Displaying plot..."
             logger.info(msg)
             with ng_tools.ArrayViewer3D(

@@ -33,13 +33,7 @@ from aprict.lib import click_tools, ne_tools
 from .. import FBVolume, imview, logtools
 from ..cb import flatpanel as cbfp
 from ..lib import import_tools
-from ._shared import (
-    OutputDtype,
-    PhantomPreset,
-    PlotMode,
-    outdtype_to_dtype,
-    ph_preset_to_phantom,
-)
+from . import shared
 
 _mod_avail_imview = imview._pyqtgraph_installed  # ruff: ignore[private-member-access]
 
@@ -95,7 +89,7 @@ _progdesc = "Compute flat-panel projection data."
     ),
     ce.option(
         "--phantom-preset",
-        type=click.Choice(PhantomPreset),
+        type=click.Choice(shared.PhantomPreset),
         help="Choose from among a set of preset phantoms.",
     ),
     constraint=cloup.constraints.RequireExactly(1),
@@ -177,14 +171,14 @@ _progdesc = "Compute flat-panel projection data."
     ),
     ce.option(
         "--out-dtype",
-        type=click.Choice(OutputDtype),
-        default=OutputDtype.FP32,
+        type=click.Choice(shared.OutputDtype),
+        default=shared.OutputDtype.FP32,
         help="The dtype of the output.",
     ),
     ce.option(
         "--plot-mode",
-        type=click.Choice({PlotMode.NONE, PlotMode.PYQTGRAPH}),
-        default=PlotMode.NONE,
+        type=click.Choice({shared.PlotMode.NONE, shared.PlotMode.PYQTGRAPH}),
+        default=shared.PlotMode.NONE,
         help="How to plot.",
     ),
 )
@@ -206,7 +200,7 @@ def main(**kwargs) -> None:  # ruff: ignore[missing-type-kwargs]
 
 def validate_args(args: types.SimpleNamespace) -> None:
     """Validate a set of args."""
-    if args.plot_mode is PlotMode.PYQTGRAPH and not _mod_avail_imview:
+    if args.plot_mode is shared.PlotMode.PYQTGRAPH and not _mod_avail_imview:
         msg = "Cannot use --plot-mode PYQTGRAPH because the relevant modules are not installed."
         raise ce.UsageError(msg)
 
@@ -256,7 +250,7 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
     ##########################################################
 
     # Get the output dtype
-    proj_dtype = outdtype_to_dtype(args.out_dtype)
+    proj_dtype = shared.outdtype_to_dtype(args.out_dtype)
 
     # Load the geometry
     pg_fns: list[tuple[cbfp.ProjGeom, str]]
@@ -277,7 +271,9 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
     msg = "Loading the phantom..."
     logger.debug(msg)
     if args.phantom_preset is not None:
-        v = ph_preset_to_phantom(args.phantom_preset, seed=args.seed_vol)
+        v = shared.ph_preset_to_phantom(
+            args.phantom_preset, seed=args.seed_vol
+        )
     else:
         v = FBVolume.load(args.phantom)
     msg = "Transforming the phantom..."
@@ -346,7 +342,7 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
     ################### Catch errors early ###################
     ##########################################################
     if not geom_singleton:
-        if args.plot_mode is not PlotMode.NONE:
+        if args.plot_mode is not shared.PlotMode.NONE:
             msg = "Currently cannot plot projections when computing them from a directory of geometries. Pass --plot-mode NONE instead."
             raise ce.UsageError(msg)
 
@@ -533,9 +529,9 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
     logger.info("Done.")
 
     match args.plot_mode:
-        case PlotMode.NONE:
+        case shared.PlotMode.NONE:
             pass
-        case PlotMode.PYQTGRAPH:
+        case shared.PlotMode.PYQTGRAPH:
             msg = "Displaying plot..."
             logger.info(msg)
             with rich_console.status(msg, spinner="dots10"):

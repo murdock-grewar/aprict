@@ -29,7 +29,7 @@ import cupy as cp
 import numpy as np
 import rich.console
 
-from ._shared import PlotMode
+from . import shared
 
 # Try to load some modules
 try:
@@ -282,8 +282,8 @@ _progdesc = "Perform an FBP reconstruction from cylindrical flat-panel cone-beam
     ),
     ce.option(
         "--plot-mode",
-        type=click.Choice(PlotMode),
-        default=PlotMode.NONE,
+        type=click.Choice(shared.PlotMode),
+        default=shared.PlotMode.NONE,
         help="How to plot.",
     ),
     ce.option(
@@ -348,7 +348,7 @@ def validate_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex-
         msg = "Cannot output intermediate tomograms when no output directory was specified. Specify an output directory with --output path/to/new/dir"
         raise ce.UsageError(msg)
 
-    if not args.output and args.plot_mode is PlotMode.NONE:
+    if not args.output and args.plot_mode is shared.PlotMode.NONE:
         msg = "No output directory specified and no plotting option chosen. There is no point running the recon."
         raise ce.UsageError(msg)
 
@@ -360,11 +360,14 @@ def validate_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex-
         msg = "--ssx, --ssy, --ssz must all be positive integers."
         raise ce.UsageError(msg)
 
-    if args.plot_mode is PlotMode.PYQTGRAPH and not _mod_avail_imview:
+    if args.plot_mode is shared.PlotMode.PYQTGRAPH and not _mod_avail_imview:
         msg = "Cannot use --plot-mode PYQTGRAPH because the relevant modules are not installed."
         raise ce.UsageError(msg)
 
-    if args.plot_mode is PlotMode.NEUROGLANCER and not _mod_avail_neuroglancer:
+    if (
+        args.plot_mode is shared.PlotMode.NEUROGLANCER
+        and not _mod_avail_neuroglancer
+    ):
         msg = "Cannot use --plot-mode NEUROGLANCER because the relevant modules are not installed."
         raise ce.UsageError(msg)
 
@@ -430,100 +433,25 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
         raise ValueError(msg)
     if fan_beam_mode or fdk_mode:
         num_rot_angs = 1
-    # Slice the list of ProjGeom objects.
-    pgs: list[cbfp.ProjGeom] = []
-    data_mm_s: list[np.memmap] = []
-    slice_projs = slice(None, None) if slice_projs is None else slice_projs
-    start, stop = slice_projs.start, slice_projs.stop
-    index_current: int = 0
-    for index, (pg, projdata_path) in enumerate(zip(pgs_in, projdata_paths)):
-        pg_slice = slice(
-            0 if start is None else max(0, start - index_current),
-            pg.num_projs if stop is None else max(0, stop - index_current),
-        )
-        pg_sliced = pg.sliced(pg_slice)
-        if pg_sliced.num_projs > 0:
-            pgs.append(pg_sliced)
-            data_mm_s.append(
-                np.lib.format.open_memmap(projdata_path, mode="r")[
-                    pg_slice
-                ]  # Note: a contiguous slice is still a memmap object. ty is bugged.  # ty:ignore[invalid-argument-type]
-            )
-        index_current += pg.num_projs
-    # Autorange after slicing
-    zs_max = float(max(pg.source_pos[:, 2].max() for pg in pgs))
-    zs_min = float(min(pg.source_pos[:, 2].min() for pg in pgs))
-    if autorange_z:
-        pgs = [
-            pg.translated(
-                x=0,
-                y=0,
-                z=-(zs_min + zs_max) / 2,
-            )
-            for pg in pgs
-        ]
-    if flip_x or flip_y or flip_z:
-        pgs = [
-            pg.flipped(flip_x=flip_x, flip_y=flip_y, flip_z=flip_z)
-            for pg in pgs
-        ]
-    if rotate_xy != 0:
-        pgs = [pg.rotated(xy_rads=rotate_xy) for pg in pgs]
-    tot_num_projs: int = sum(pg.num_projs for pg in pgs)
 
-    # Validate input geometries
-    # NOTE: this is currently very stringent--- more than it needs to be. I just want to make sure that the projections input to this method are consistent with a standard flat-panel geometry.
-    pg0 = pgs[0]
-    nu: int = int(pg0.nu[0])
-    nv: int = int(pg0.nv[0])
-    pixwid: float = float(np.linalg.norm(pg0.det_uvec[0], axis=0))
-    pixhei: float = float(np.linalg.norm(pg0.det_vvec[0], axis=0))
-    R: float = float(  # ruff: ignore[non-lowercase-variable-in-function]
-        np.linalg.norm(pg0.source_pos[0, 0:2])
-    )  # TODO: support cylindrical trajectories where the axis of the cylinder is not on the z axis. It could be offset.  # ruff: ignore[line-contains-todo]
-    L: float = (  # ruff: ignore[non-lowercase-variable-in-function]
-        R + float(np.linalg.norm(pg0.det_pos[0, 0:2]))
-    )  # TODO: support cylindrical trajectories where the axis of the cylinder is not on the z axis. It could be offset.  # ruff: ignore[line-contains-todo]
-    for pg in pgs:
-        if len(pg.projs_list_shape) != 1:
-            msg = f"Input projection geometry has a non-flat shape: {pg.projs_list_shape}. This isn't supported by this script."
-            raise NotImplementedError(msg)
-        if not np.all(pg.nu == nu):
-            msg = "Inconsistent horizontal resolution of detector."
-            raise NotImplementedError(msg)
-        if not np.all(pg.nv == nv):
-            msg = "Inconsistent vertical resolution of detector."
-            raise NotImplementedError(msg)
-        pixwids = np.linalg.norm(pg.det_uvec, axis=1)
-        if not np.all(np.isclose(pixwids, pixwid)):
-            msg = "Inconsistent pixel widths of detector."
-            raise NotImplementedError(msg)
-        pixheis = np.linalg.norm(pg.det_vvec, axis=1)
-        if not np.all(np.isclose(pixheis, pixhei)):
-            msg = "Inconsistent pixel heights of detector."
-            raise NotImplementedError(msg)
-        Rs = np.linalg.norm(pg.source_pos[:, 0:2], axis=1)  # ruff: ignore[non-lowercase-variable-in-function]
-        if not np.all(np.isclose(Rs, R)):
-            msg = "Inconsistent source radius."
-            raise NotImplementedError(msg)
-        Ls = Rs + np.linalg.norm(pg.det_pos[:, 0:2], axis=1)  # ruff: ignore[non-lowercase-variable-in-function]
-        if not np.all(np.isclose(Ls, L)):
-            msg = "Inconsistent source-to-detector length."
-            raise NotImplementedError(msg)
-
-    # Compute vartheta_v and friends
-    _dethei = nv * pixhei  # ruff: ignore[used-dummy-variable]
-    _detwid = nu * pixwid  # ruff: ignore[used-dummy-variable]
-    vartheta_v = np.arctan2(
-        _dethei / 2 - pixhei / 2,
-        np.sqrt(np.square(L) + np.square(_detwid / 2 - pixwid / 2)),
-    )
-    vartheta_h = np.arctan2(  # ruff: ignore[unused-variable]
-        _detwid / 2 - pixwid / 2,
-        L,
+    # Figure out the cylindrical scan geometry
+    cg: shared.CylGeomInfo = shared.CylGeomInfo.create(
+        pgs_in=pgs_in,
+        proj_mms=[
+            np.lib.format.open_memmap(fp, mode="r") for fp in projdata_paths
+        ],
+        autorange_z=autorange_z,
+        flip_x=flip_x,
+        flip_y=flip_y,
+        flip_z=flip_z,
+        slice_projs=slice_projs,
+        rotate_xy=rotate_xy,
     )
 
-    recon_support_radius: float = R * np.sin(np.arctan(pixwid * nu / 2 / L))
+    tot_num_projs: int = sum(pg.num_projs for pg in cg.pgs)
+    recon_support_radius: float = cg.R * np.sin(
+        np.arctan(cg.pixwid * cg.nu / 2 / cg.L)
+    )
     cyl_mask_rad = cyl_mask_rad or recon_support_radius
     max_r_of_any_volpoint: float = min(
         cyl_mask_rad,
@@ -537,15 +465,19 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
         ),
     )
     vartheta_v_effective: float = (
-        min(limit_zeta, vartheta_v) if limit_zeta is not None else vartheta_v
+        min(limit_zeta, cg.vartheta_v)
+        if limit_zeta is not None
+        else cg.vartheta_v
     )
     recon_support_height: float = max(
         0,
-        (zs_max - zs_min)
-        - 2 * (R + recon_support_radius) * np.tan(vartheta_v_effective),
+        (cg.zs_max - cg.zs_min)
+        - 2 * (cg.R + recon_support_radius) * np.tan(vartheta_v_effective),
     )
     # _hdiff will be used to quickly prune projections that don't intersect the volume
-    hdiff_: float = np.tan(vartheta_v_effective) * (R + max_r_of_any_volpoint)
+    hdiff_: float = np.tan(vartheta_v_effective) * (
+        cg.R + max_r_of_any_volpoint
+    )
 
     # NOTE: currently I assume that all the input geometries are alike, with the same number of pixels
     # etc. So, I just read data_mm_s[0]. This can be generalised in the future to support datasets with varying
@@ -558,7 +490,9 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
         _, gpu_capacity_mb = lib.gpu_tools.get_gpu_mb_used_and_total()
         target_mbs: float = vram_alloc * gpu_capacity_mb
         mbs_per_projs: float = (
-            data_mm_s[0].itemsize * math.prod(data_mm_s[0].shape[1:]) / 1024**2
+            cg.data_mm_s[0].itemsize
+            * math.prod(cg.data_mm_s[0].shape[1:])
+            / 1024**2
         )
         # The actual VRAM allocation is much, much larger than this chunk size.
         # So, we'll insert a fudge factor. In the future, I should probably determine the VRAM
@@ -567,7 +501,7 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
         filt_chunk_size_: int = max(
             1,
             min(
-                pg.num_projs,
+                max(pg.num_projs for pg in cg.pgs),
                 math.floor(target_mbs / mbs_per_projs / fudge_factor),
             ),
         )
@@ -584,10 +518,10 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
         seed=seed_proj_rots
     )
     filt = cb.FBPFilterer(
-        proj_2d_shape=(nu, nv),
+        proj_2d_shape=(cg.nu, cg.nv),
         projs_per_batch=filt_chunk_size_,
-        L=L,
-        physpixwid=pixwid,
+        L=cg.L,
+        physpixwid=cg.pixwid,
         limit_zeta=limit_zeta,
         include_hilbert_transform_in_output=two_sided,
         _hacky_fan_beam_mode=fan_beam_mode,
@@ -600,14 +534,15 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
             # 1
             # / (8 * np.square(np.pi) * R)
             # * (R * 2 * np.pi / pg.num_projs)
-            1 / (4 * np.pi * R * tot_num_projs)
+            1 / (4 * np.pi * cg.R * tot_num_projs)
         )
     else:
         final_multiplier = (
             # R  # cancel the factor of R in the physpixwid of the ramp kernel
             # / (32 * np.float_power(np.pi, 3) * np.float_power(R, 3))
             # * (R * 2 * np.pi * (zs_max - zs_min) / pg.num_projs)
-            (zs_max - zs_min) / (16 * np.square(np.pi) * R**2 * tot_num_projs)
+            (cg.zs_max - cg.zs_min)
+            / (16 * np.square(np.pi) * cg.R**2 * tot_num_projs)
         )
 
     def is_inrange(pg_sliced: cbfp.ProjGeom) -> bool:
@@ -622,7 +557,7 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
     # Figure out ahead of time how many projections need to be considered.
     # This is helpful for progress bar / time estimates.
     tot_num_nonskipped_projs: int = 0
-    for pg in pgs:
+    for pg in cg.pgs:
         sl_start: int = 0
         while sl_start < pg.num_projs:
             sl = slice(
@@ -647,7 +582,7 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
                     num=num_rot_angs,
                 )
         curr_pg_proj_offset: int = 0
-        for pg, data_mm in zip(pgs, data_mm_s):
+        for pg, data_mm in zip(cg.pgs, cg.data_mm_s):
             sl_start: int = 0
             while sl_start < pg.num_projs:
                 sl = slice(
@@ -754,15 +689,15 @@ def get_filtered_projectionset_generator(  # ruff: ignore[complex-structure]
     return (
         pg,
         _gen(),
-        R,
-        L,
+        cg.R,
+        cg.L,
         recon_support_radius,
         recon_support_height,
         cyl_mask_rad,
         final_multiplier,
         tot_num_nonskipped_projs,
-        zs_min,
-        zs_max,
+        cg.zs_min,
+        cg.zs_max,
     )
 
 
@@ -1350,9 +1285,9 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
 
     # Plot, if applicable
     match args.plot_mode:
-        case PlotMode.NONE:
+        case shared.PlotMode.NONE:
             pass
-        case PlotMode.PYQTGRAPH:
+        case shared.PlotMode.PYQTGRAPH:
             msg = "Displaying plot..."
             logger.info(msg)
             with rich_console.status(msg, spinner="dots10"):
@@ -1367,7 +1302,7 @@ def main_from_args(args: types.SimpleNamespace) -> None:  # ruff: ignore[complex
                         plotmin=args.plotmin,
                         plotmax=args.plotmax,
                     )
-        case PlotMode.NEUROGLANCER:
+        case shared.PlotMode.NEUROGLANCER:
             msg = "Displaying plot..."
             logger.info(msg)
             with ng_tools.ArrayViewer3D(
