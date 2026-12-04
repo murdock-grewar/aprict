@@ -216,7 +216,6 @@ dev = [
     { name = "pytest-dependency" },
     { name = "pytest-mock" },
     { name = "ruff" },
-    { name = "setuptools" },
     { name = "tuna" },
     { name = "ty" },
 ]
@@ -265,7 +264,6 @@ dev = [
     { name = "pytest-dependency", specifier = ">=0.6.1" },
     { name = "pytest-mock", specifier = ">=3.15.1" },
     { name = "ruff", specifier = "==0.16.10" },
-    { name = "setuptools", specifier = ">=82.0.1" },
     { name = "tuna", specifier = ">=0.5.13" },
     { name = "ty", specifier = "==0.0.84" },
 ]

@@ -68,7 +68,6 @@ include = [
     "README.md",
     "LICENSE*.txt",
 ]
-exclude = [".gitignore", "**/.gitignore"]
 
 [project.optional-dependencies]
 gui = [
@@ -90,7 +89,6 @@ dev = [
     "pytest-dependency>=0.6.1",
     "pytest-mock>=3.15.1",
     "ruff==0.16.10",
-    "setuptools>=82.0.1",
     "tuna>=0.5.13",
     "ty==0.0.84",
 ]
