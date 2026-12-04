@@ -53,6 +53,7 @@ setup(
     # packages=[my_module_name],
     # package_dir={my_module_name: "src/" + my_module_name},
     # package_data={my_module_name: ["data/"]},
+    data_files=[("share/bash-completion/completions", ["completions/aprict"])],
     entry_points={
         "console_scripts": [
             my_module_name + " = " + my_module_name + ".scripts.cli:main",
