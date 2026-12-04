@@ -57,14 +57,5 @@ setup(
         "console_scripts": [
             my_module_name + " = " + my_module_name + ".scripts.cli:main",
         ]
-        + [
-            my_module_name
-            + "-"
-            + f"{_filename_to_command_name(script_name):s}"
-            + " = "
-            + my_module_name
-            + f".scripts.{_remove_extension_from_filename(script_name):s}:main"
-            for script_name in my_scripts
-        ],
     },
 )
