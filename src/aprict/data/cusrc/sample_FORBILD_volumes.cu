@@ -67,8 +67,8 @@ __global__ void add_FORBILD_sampling(
         unsigned int num_shapes_loaded = 0;
         fvec3 pos = pos_c + fvec3(
             (offx - (ssx - 1.f)/2.f)/(float)ssx,
-            (offz - (ssy - 1.f)/2.f)/(float)ssy,
-            (offy - (ssz - 1.f)/2.f)/(float)ssz
+            (offy - (ssy - 1.f)/2.f)/(float)ssy,
+            (offz - (ssz - 1.f)/2.f)/(float)ssz
         ) * supersamp_cubic_vox_wid;
         Tv val = 0;  // Default to 0 if no shapes overwrite it
         while (num_shapes_remaining > 0) {
