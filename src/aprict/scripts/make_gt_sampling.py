@@ -94,10 +94,22 @@ def _preprocess_phantom(v: FBVolume, args: types.SimpleNamespace) -> FBVolume:
         required=True,
     ),
     ce.option(
-        "--ss",
+        "--ssx",
         type=int,
         default=1,
-        help="Sample this many x, y and z positions within a voxel. (Multplies to a sample grid that is ss^3 times large.)",
+        help="Sample this many x positions within a voxel. (Multplies to a sample grid that is ssx*ssy*ssz times large.)",
+    ),
+    ce.option(
+        "--ssy",
+        type=int,
+        default=1,
+        help="Sample this many y positions within a voxel. (Multplies to a sample grid that is ssx*ssy*ssz times large.)",
+    ),
+    ce.option(
+        "--ssz",
+        type=int,
+        default=1,
+        help="Sample this many z positions within a voxel. (Multplies to a sample grid that is ssx*ssy*ssz times large.)",
     ),
 )
 @ce.option_group(
@@ -247,8 +259,8 @@ def validate_args(args: types.SimpleNamespace) -> None:
         msg = "No output directory specified and no plotting option chosen. There is no point running the recon."
         raise ce.UsageError(msg)
 
-    if args.ss <= 0:
-        msg = "--ss must be a positive integer."
+    if args.ssx <= 0 or args.ssy <= 0 or args.ssz <= 0:
+        msg = "--ssx, --ssy and --ssz must be positive integers."
         raise ce.UsageError(msg)
 
     if args.plot_mode is shared.PlotMode.PYQTGRAPH and not _mod_avail_imview:
@@ -340,8 +352,10 @@ def main_from_args(args: types.SimpleNamespace) -> None:
             xs=xs,
             ys=ys,
             zs=zs,
-            supersamp_factor=args.ss,
             supersamp_cubic_vox_wid=args.voxwid,
+            ssx=args.ssx,
+            ssy=args.ssy,
+            ssz=args.ssz,
             block=True,
         )
     # Transfer to RAM

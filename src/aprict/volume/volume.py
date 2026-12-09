@@ -402,7 +402,9 @@ class FBVolume:
         *,
         out: cp.ndarray | None = None,
         supersamp_cubic_vox_wid: float | None = None,
-        supersamp_factor: int | None = None,
+        ssx: int | None = None,
+        ssy: int | None = None,
+        ssz: int | None = None,
         block: bool = True,
     ) -> cp.ndarray[tuple[int, int, int], np.dtype[np.float32]]:
         """Return a raster float32 cupy array by point-sampling. Supports supersampling for an anti-aliased raster."""
@@ -415,7 +417,9 @@ class FBVolume:
             zs,
             out=out,
             supersamp_cubic_vox_wid=supersamp_cubic_vox_wid,
-            supersamp_factor=supersamp_factor,
+            ssx=ssx,
+            ssy=ssy,
+            ssz=ssz,
             block=block,
         )
 

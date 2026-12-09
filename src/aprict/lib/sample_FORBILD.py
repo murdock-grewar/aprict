@@ -90,7 +90,9 @@ def sample_FORBILD(  # ruff: ignore[complex-structure, invalid-function-name]
     dtype: np.dtype | None = None,
     out: cp.ndarray | None = None,
     supersamp_cubic_vox_wid: float | None = None,
-    supersamp_factor: int | None = None,
+    ssx: int | None = None,
+    ssy: int | None = None,
+    ssz: int | None = None,
     block: bool = True,
 ) -> cp.ndarray[
     tuple[int, int, int], np.dtype[np.float16 | np.float32 | np.float64]
@@ -105,14 +107,21 @@ def sample_FORBILD(  # ruff: ignore[complex-structure, invalid-function-name]
     zs = np.reshape(zs, (1, 1, zs.size)).astype(np.float32)
     shape = (xs.size, ys.size, zs.size)
 
-    # Validate supersamp args
-    if (supersamp_cubic_vox_wid is None) != (supersamp_factor is None):
-        msg = "Provide either one or both of 'supersamp_cubic_vox_wid' and 'supersamp_factor'."
+    if not (
+        (supersamp_cubic_vox_wid is None)
+        == (ssx is None)
+        == (ssy is None)
+        == (ssz is None)
+    ):
+        msg = "Supply either all or none of supersamp_cubic_vox_wid, ssx, ssy, ssz."
         raise ValueError(msg)
+
+    # Validate supersamp args
     if supersamp_cubic_vox_wid is None:
         supersamp_cubic_vox_wid = 0
-    if supersamp_factor is None:
-        supersamp_factor = 1
+    ssx = 1 if ssx is None else ssx
+    ssy = 1 if ssy is None else ssy
+    ssz = 1 if ssz is None else ssz
 
     # Validate out
     if out is None:
@@ -162,7 +171,9 @@ def sample_FORBILD(  # ruff: ignore[complex-structure, invalid-function-name]
         _tuple_to_ulong3(out.strides),
         out,
         np.float32(supersamp_cubic_vox_wid),
-        np.uint8(supersamp_factor),
+        np.uint8(ssx),
+        np.uint8(ssy),
+        np.uint8(ssz),
     )
     kern(*_get_grid_block_dims(shape), args)
     if block:

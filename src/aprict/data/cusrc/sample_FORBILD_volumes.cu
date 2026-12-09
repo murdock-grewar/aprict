@@ -12,7 +12,7 @@ template<
     typename Ts   // Can be FORBILD_Shape, which is inefficient but allows passing a bunch of different shapes at once. Or can be a specific shape type, like FORBILD_Sphere, et cetera
 >
 __global__ void add_FORBILD_sampling(
-        const uint3            vol_shape,
+        const uint3             vol_shape,
         const float*            x_arr,
         const float*            y_arr,
         const float*            z_arr,
@@ -20,8 +20,10 @@ __global__ void add_FORBILD_sampling(
         const unsigned int      num_shapes,      // number of shapes
         const ulong3            output_vol_strides,
         Tv*                     output_vol,
-        float                   supersamp_cubic_vox_wid,
-        unsigned char           supersamp_factor
+        const float             supersamp_cubic_vox_wid,
+        const unsigned char     ssx,
+        const unsigned char     ssy,
+        const unsigned char     ssz
 )
 {
     uivec3 vol_idx = uivec3(
@@ -58,15 +60,15 @@ __global__ void add_FORBILD_sampling(
     const bool single_shape_batch = (num_shapes <= MAX_NUM_SHAPES_FOR_SHARED_MEMORY);
     bool not_first_batch = false;
 
-    for (unsigned char offx = 0; offx < supersamp_factor; offx++) {
-    for (unsigned char offy = 0; offy < supersamp_factor; offy++) {
-    for (unsigned char offz = 0; offz < supersamp_factor; offz++) {
+    for (unsigned char offx = 0; offx < ssx; offx++) {
+    for (unsigned char offy = 0; offy < ssy; offy++) {
+    for (unsigned char offz = 0; offz < ssz; offz++) {
         unsigned int num_shapes_remaining = num_shapes;
         unsigned int num_shapes_loaded = 0;
         fvec3 pos = pos_c + fvec3(
-            (offx - (supersamp_factor - 1.f)/2.f)/(float)supersamp_factor,
-            (offz - (supersamp_factor - 1.f)/2.f)/(float)supersamp_factor,
-            (offy - (supersamp_factor - 1.f)/2.f)/(float)supersamp_factor
+            (offx - (ssx - 1.f)/2.f)/(float)ssx,
+            (offz - (ssy - 1.f)/2.f)/(float)ssy,
+            (offy - (ssz - 1.f)/2.f)/(float)ssz
         ) * supersamp_cubic_vox_wid;
         Tv val = 0;  // Default to 0 if no shapes overwrite it
         while (num_shapes_remaining > 0) {
@@ -109,7 +111,7 @@ __global__ void add_FORBILD_sampling(
         totval += val;
     }}}
     if (totval == (Tv)0) { return; }
-    totval /= supersamp_factor*supersamp_factor*supersamp_factor;
+    totval /= ssx*ssy*ssz;
 
     // Add the result atomically.
     // (using atomicAdd allows us to launch other kernels concurrently, if desired)
