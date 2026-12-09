@@ -209,7 +209,7 @@ _progdesc = "Perform an FBP reconstruction from cylindrical flat-panel cone-beam
         "--seed-proj-rots",
         default=None,
         type=lib.click_tools.MaybeType(click.INT),
-        help="Seed to use for generating the volume preset, if applicable.",
+        help="Seed to use for generating the filtration directions, if applicable.",
     ),
     ce.option(
         "--interpolate-measurements",
