@@ -514,6 +514,8 @@ class FBVolume:
 
     @classmethod
     def _scale_shape_len(cls, shape, scale: float):  # ruff: ignore[missing-type-function-argument, missing-return-type-class-method]
+        if scale == 1:
+            return shape.copy()
         s = shape.copy()
         for key in ("cas1", "cas2", "cas3"):
             s[key]["dotprod"] *= scale
@@ -534,13 +536,14 @@ class FBVolume:
 
     def scale_len(self, factor: float) -> None:
         """Scale up the lengths in the phantom by the given factor."""
-        self.shapes = np.array(
-            [
-                FBVolume._scale_shape_len(shape, factor)
-                for shape in self.shapes
-            ],
-            dtype=fv.Shape,
-        )
+        if factor != 1:
+            self.shapes = np.array(
+                [
+                    FBVolume._scale_shape_len(shape, factor)
+                    for shape in self.shapes
+                ],
+                dtype=fv.Shape,
+            )
 
     @classmethod
     def _flip_shape(cls, shape, axis: int | str):  # ruff: ignore[missing-type-function-argument, missing-return-type-class-method]
@@ -580,6 +583,8 @@ class FBVolume:
 
     @classmethod
     def _translate_shape(cls, shape, axis: int | str, amount: float):  # ruff: ignore[missing-type-function-argument, missing-return-type-class-method]
+        if amount == 0:
+            return shape.copy()
         match axis:
             case 0 | "x":
                 axis = "x"
@@ -604,13 +609,14 @@ class FBVolume:
 
     def translate(self, axis: int | str, amount: float) -> None:
         """Translate the phantom along the given axis, by the given amount."""
-        self.shapes = np.array(
-            [
-                FBVolume._translate_shape(shape, axis=axis, amount=amount)
-                for shape in self.shapes
-            ],
-            dtype=fv.Shape,
-        )
+        if amount != 0:
+            self.shapes = np.array(
+                [
+                    FBVolume._translate_shape(shape, axis=axis, amount=amount)
+                    for shape in self.shapes
+                ],
+                dtype=fv.Shape,
+            )
 
     @classmethod
     def _multiply_attenuation_shape(cls, shape, amount: float):  # ruff: ignore[missing-type-function-argument, missing-return-type-class-method]
@@ -620,14 +626,15 @@ class FBVolume:
 
     def multiply_attenuation(self, amount: float) -> None:
         """Multiply the phantom's attenuation coefficient by this amount."""
-        newshapes = self.shapes.copy()
-        view = newshapes[:]["rho"]
-        ne.evaluate(
-            "view * amount",
-            out=view,
-            local_dict={"view": view, "amount": amount},
-        )
-        self.shapes = newshapes
+        if amount != 1:
+            newshapes = self.shapes.copy()
+            view = newshapes[:]["rho"]
+            ne.evaluate(
+                "view * amount",
+                out=view,
+                local_dict={"view": view, "amount": amount},
+            )
+            self.shapes = newshapes
 
     @classmethod
     def _shape_FORBIRD_str(cls, shape) -> str:  # ruff: ignore[missing-type-function-argument, complex-structure, invalid-function-name]
